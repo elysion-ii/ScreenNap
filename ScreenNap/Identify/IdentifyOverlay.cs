@@ -6,6 +6,7 @@ namespace ScreenNap.Identify;
 
 internal sealed class IdentifyOverlay : IIdentifyOverlays
 {
+    internal const string ClassName = "ScreenNap_Identify";
     private const nuint DismissTimerId = 2;
     private const nuint TopmostTimerId = 3;
     private const string FontFace = "Segoe UI";
@@ -23,7 +24,7 @@ internal sealed class IdentifyOverlay : IIdentifyOverlays
         _api = api;
         _paintApi = paintApi;
         _windowClass = new WindowClass(
-            "ScreenNap_Identify",
+            ClassName,
             WindowStyles.CS_HREDRAW | WindowStyles.CS_VREDRAW,
             WndProc,
             api);
@@ -55,7 +56,7 @@ internal sealed class IdentifyOverlay : IIdentifyOverlays
 
         if (hwnd == IntPtr.Zero)
         {
-            Logger.Warn($"Failed to create identify overlay for monitor {displayNumber}", _api.LastError);
+            Logger.Error($"Failed to create identify overlay for monitor {displayNumber}", _api.LastError);
             return OverlayShowResult.Failed;
         }
 
@@ -71,7 +72,7 @@ internal sealed class IdentifyOverlay : IIdentifyOverlays
             layout.X, layout.Y, layout.Width, layout.Height,
             WindowStyles.SWP_NOACTIVATE | WindowStyles.SWP_SHOWWINDOW))
         {
-            Logger.Warn($"SetWindowPos failed to show identify overlay for monitor {displayNumber}", _api.LastError);
+            Logger.Error($"SetWindowPos failed to show identify overlay for monitor {displayNumber}", _api.LastError);
             if (!_api.DestroyWindow(hwnd))
                 Logger.Warn($"DestroyWindow failed for unshown identify overlay on monitor {displayNumber}", _api.LastError);
             return OverlayShowResult.Failed;
@@ -94,7 +95,7 @@ internal sealed class IdentifyOverlay : IIdentifyOverlays
 
         // Painting now tells, before Show returns, whether the number appeared (specification ERR-8)
         if (!_api.UpdateWindow(hwnd))
-            Logger.Warn($"UpdateWindow failed for the identify overlay on monitor {displayNumber}");
+            Logger.Error($"UpdateWindow failed for the identify overlay on monitor {displayNumber}");
         return new OverlayShowResult(true, hasDismissTimer, window.NumberDrawn == true);
     }
 
@@ -146,7 +147,7 @@ internal sealed class IdentifyOverlay : IIdentifyOverlays
         IntPtr hdc = _paintApi.BeginPaint(hWnd, out PAINTSTRUCT ps);
         if (hdc == IntPtr.Zero)
         {
-            Logger.Warn($"BeginPaint failed for the identify overlay on monitor {window.DisplayNumber}");
+            PaintFailed(window, "BeginPaint failed for the identify overlay");
             return false;
         }
 
@@ -155,18 +156,18 @@ internal sealed class IdentifyOverlay : IIdentifyOverlays
         IntPtr oldFont = hFont == IntPtr.Zero ? IntPtr.Zero : _paintApi.SelectObject(hdc, hFont);
         if (hFont == IntPtr.Zero)
         {
-            Logger.Warn($"CreateFontW failed for the identify overlay on monitor {window.DisplayNumber}");
+            PaintFailed(window, "CreateFontW failed for the identify overlay");
             drawn = false;
         }
         else if (oldFont == IntPtr.Zero)
         {
-            Logger.Warn($"SelectObject failed for the identify overlay font on monitor {window.DisplayNumber}");
+            PaintFailed(window, "SelectObject failed for the identify overlay font");
             drawn = false;
         }
 
         if (!_paintApi.SetTextColor(hdc, White))
         {
-            Logger.Warn($"SetTextColor failed for the identify overlay on monitor {window.DisplayNumber}");
+            PaintFailed(window, "SetTextColor failed for the identify overlay");
             drawn = false;
         }
         // An opaque background behind white text leaves the number visible
@@ -177,7 +178,7 @@ internal sealed class IdentifyOverlay : IIdentifyOverlays
         string text = window.DisplayNumber.ToString(CultureInfo.InvariantCulture);
         if (!_paintApi.DrawText(hdc, text, ref rect, WindowStyles.DT_CENTER | WindowStyles.DT_VCENTER | WindowStyles.DT_SINGLELINE))
         {
-            Logger.Warn($"DrawTextW failed for the identify overlay on monitor {window.DisplayNumber}");
+            PaintFailed(window, "DrawTextW failed for the identify overlay");
             drawn = false;
         }
 
@@ -188,6 +189,17 @@ internal sealed class IdentifyOverlay : IIdentifyOverlays
 
         _paintApi.EndPaint(hWnd, ref ps);
         return drawn;
+    }
+
+    // The paint as the overlay appears is the one the user is told about, so its failure leaves
+    // the user's request undone; a later redraw follows no request (specification ERR-8 to ERR-10)
+    private static void PaintFailed(OverlayWindow window, string failure)
+    {
+        string message = string.Create(CultureInfo.InvariantCulture, $"{failure} on monitor {window.DisplayNumber}");
+        if (window.NumberDrawn is null)
+            Logger.Error(message);
+        else
+            Logger.Warn(message);
     }
 
     private void Raise(IntPtr hWnd)

@@ -34,6 +34,8 @@ internal sealed class FakeLifetimeApi : ILifetimeApi
     public bool ShowMessage(string text, string caption, uint type)
     {
         Messages.Add((text, caption, type));
+        if (MessageBoxFails)
+            LastError = FailureError;
         return !MessageBoxFails;
     }
 

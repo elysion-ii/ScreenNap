@@ -1,6 +1,7 @@
 using System.Globalization;
 using ScreenNap.Blackout;
 using ScreenNap.Hotkeys;
+using ScreenNap.Identify;
 using ScreenNap.Lifetime;
 using ScreenNap.Monitors;
 using ScreenNap.Native;
@@ -13,9 +14,9 @@ namespace ScreenNap.Tests.Lifetime;
 
 public sealed class AppLifetimeTests
 {
-    private const string MessageWindowClass = "ScreenNap_MessageWindow";
-    private const string BlackoutClass = "ScreenNap_Blackout";
-    private const string OverlayClass = "ScreenNap_Identify";
+    private const string MessageWindowClass = AppLifetime.MessageWindowClassName;
+    private const string BlackoutClass = BlackoutWindowFactory.ClassName;
+    private const string OverlayClass = IdentifyOverlay.ClassName;
     private static readonly CultureInfo s_english = CultureInfo.GetCultureInfo("en-US");
     private static readonly MonitorInfo s_monitor = new(
         @"\\.\DISPLAY1", "Monitor", new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 }, true, MonitorIdentity.For(null, "connection 1"));
@@ -76,7 +77,7 @@ public sealed class AppLifetimeTests
 
         harness.Run();
 
-        LogAssert.Logged(log, "ERROR", "MessageBoxW failed for the single-instance notification");
+        LogAssert.Logged(log, "ERROR", $"MessageBoxW failed for the single-instance notification (Win32 error: {FakeLifetimeApi.FailureError})");
         Assert.Empty(harness.Windows.Windows);
         Assert.Equal(0, harness.Lifetime.LoopRuns);
     }
@@ -132,7 +133,7 @@ public sealed class AppLifetimeTests
 
         harness.Run();
 
-        LogAssert.Logged(log, "ERROR", "MessageBoxW failed for a failure notification");
+        LogAssert.Logged(log, "ERROR", $"MessageBoxW failed for a failure notification (Win32 error: {FakeLifetimeApi.FailureError})");
         Assert.Equal(0, harness.Lifetime.LoopRuns);
     }
 
@@ -141,12 +142,12 @@ public sealed class AppLifetimeTests
     internal void Run_TrayIconImageCannotBeLoaded_LogsItShowsTheFailureAndShutsDownNormally()
     {
         var harness = new Harness();
-        harness.Tray.IconsFailingToLoad.Add("icon-active.ico");
+        harness.Tray.IconsFailingToLoad.Add(TrayIcon.ActiveIconResource);
         using var log = new LogCapture();
 
         harness.Run();
 
-        LogAssert.Logged(log, "ERROR", "Tray icon image could not be loaded (icon-active.ico)");
+        LogAssert.Logged(log, "ERROR", $"Tray icon image could not be loaded ({TrayIcon.ActiveIconResource})");
         AssertTrayFailureShownAndShutDown(harness, log);
         Assert.Equal(0, harness.Lifetime.LoopRuns);
     }
@@ -210,6 +211,78 @@ public sealed class AppLifetimeTests
         Assert.True(retryStopped);
         Assert.Equal(HotkeyInterpreter.HotkeyIds.Count, hotkeysAfterTheIcon);
         Assert.Empty(harness.Lifetime.Messages);
+    }
+
+    // The taskbar announces itself while the icon still cannot be added; those extra tries
+    // leave the retry its full 60 seconds
+    [Fact]
+    [Trait("Requirement", "ERR-2")]
+    internal void Run_TaskbarCreatedDuringTheRetry_DoesNotShortenTheSixtySeconds()
+    {
+        var harness = new Harness();
+        harness.Tray.FailingCommands.Add(WindowStyles.NIM_ADD);
+        int quitsBeforeTheLastTick = -1;
+        harness.Lifetime.Loop = () =>
+        {
+            for (int announcement = 0; announcement < 5; announcement++)
+                harness.Send(FakeLifetimeApi.RegisteredTaskbarCreated);
+            for (int second = 1; second < 60; second++)
+                harness.Windows.Tick(harness.MessageWindow, IsTrayRetry);
+            quitsBeforeTheLastTick = harness.Lifetime.QuitRequests;
+            harness.Windows.Tick(harness.MessageWindow, IsTrayRetry);
+        };
+        using var log = new LogCapture();
+
+        harness.Run();
+
+        Assert.Equal(0, quitsBeforeTheLastTick);
+        Assert.Equal(1, harness.Lifetime.QuitRequests);
+        AssertTrayFailureShownAndShutDown(harness, log);
+    }
+
+    // The icon cannot be added again at once after the taskbar is recreated (TRAY-5): it is
+    // tried every second as at startup, and the hotkeys registered at startup stay as they are
+    [Theory]
+    [Trait("Requirement", "TRAY-5")]
+    [Trait("Requirement", "ERR-2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    internal void TaskbarCreated_IconCannotBeAddedAtOnce_RetriesEverySecondAsAtStartup(bool addedLater)
+    {
+        var harness = new Harness();
+        int hotkeysAfterTheRetry = -1;
+        int quitsBeforeTheLastTick = -1;
+        harness.Lifetime.Loop = () =>
+        {
+            harness.Tray.RecreateTaskbar();
+            harness.Tray.FailingCommands.Add(WindowStyles.NIM_ADD);
+            harness.Send(FakeLifetimeApi.RegisteredTaskbarCreated);
+            for (int second = 1; second < 60; second++)
+                harness.Windows.Tick(harness.MessageWindow, IsTrayRetry);
+            quitsBeforeTheLastTick = harness.Lifetime.QuitRequests;
+
+            if (addedLater)
+                harness.Tray.FailingCommands.Remove(WindowStyles.NIM_ADD);
+            harness.Windows.Tick(harness.MessageWindow, IsTrayRetry);
+            hotkeysAfterTheRetry = harness.Hotkeys.Registered.Count;
+        };
+        using var log = new LogCapture();
+
+        harness.Run();
+
+        Assert.Equal(0, quitsBeforeTheLastTick);
+        if (addedLater)
+        {
+            Assert.Equal(0, harness.Lifetime.QuitRequests);
+            Assert.Equal(HotkeyInterpreter.HotkeyIds.Count, hotkeysAfterTheRetry);
+            Assert.Empty(harness.Lifetime.Messages);
+            Assert.DoesNotContain(log.Entries, entry => entry.Message.StartsWith("Failed to register hotkey", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.Equal(1, harness.Lifetime.QuitRequests);
+            AssertTrayFailureShownAndShutDown(harness, log);
+        }
     }
 
     [Fact]
@@ -285,7 +358,7 @@ public sealed class AppLifetimeTests
 
     [Fact]
     [Trait("Requirement", "TRAY-5")]
-    internal void TaskbarNotificationCannotBeRegistered_LogsItAndKeepsRunningWithoutAddingTheIconAgain()
+    internal void Run_TaskbarNotificationCannotBeRegistered_LogsItAndKeepsRunningWithoutAddingTheIconAgain()
     {
         var harness = new Harness();
         harness.Lifetime.RegistrationFails = true;
@@ -323,7 +396,7 @@ public sealed class AppLifetimeTests
 
         harness.Run();
 
-        LogAssert.Logged(log, "WARN", "1 blackout window(s) could not be closed at exit");
+        LogAssert.Logged(log, "WARN", $@"DestroyWindow failed for blackout window \\.\DISPLAY1 at exit (Win32 error: {FakeWindowApi.FailureError})");
         Assert.Empty(harness.Tray.ShownNotifications);
         Assert.Equal(0, harness.Tray.Calls.Count(call => (call.Flags & WindowStyles.NIF_INFO) != 0));
         Assert.Empty(harness.Lifetime.Messages);
@@ -430,8 +503,8 @@ public sealed class AppLifetimeTests
         {
             harness.Send(WindowStyles.WM_HOTKEY, harness.Hotkeys.IdFor(1));
             harness.Send(WindowStyles.WM_HOTKEY, harness.Hotkeys.IdFor(0));
-            IntPtr blackout = harness.Windows.LiveWindows("ScreenNap_Blackout").Count() == 1
-                ? harness.Windows.Windows.Single(pair => pair.Value.ClassName == "ScreenNap_Blackout").Key
+            IntPtr blackout = harness.Windows.LiveWindows(BlackoutWindowFactory.ClassName).Count() == 1
+                ? harness.Windows.HandleOf(BlackoutClass)
                 : IntPtr.Zero;
             harness.Windows.Positions.Clear();
 
@@ -442,7 +515,7 @@ public sealed class AppLifetimeTests
 
         harness.Run();
 
-        IntPtr overlay = harness.Windows.Windows.Single(pair => pair.Value.ClassName == "ScreenNap_Identify").Key;
+        IntPtr overlay = harness.Windows.HandleOf(OverlayClass);
         Assert.Equal([overlay], raisedAfterTheBlackout);
     }
 
@@ -462,7 +535,7 @@ public sealed class AppLifetimeTests
         internal FakeHotkeyApi Hotkeys { get; } = new();
         internal FakeOverlayPaintApi Paint { get; } = new();
 
-        internal IntPtr MessageWindow => Windows.Windows.Single(pair => pair.Value.ClassName == MessageWindowClass).Key;
+        internal IntPtr MessageWindow => Windows.HandleOf(MessageWindowClass);
 
         internal void Fail(StartupStep step)
         {
@@ -481,7 +554,7 @@ public sealed class AppLifetimeTests
         }
 
         internal void Run()
-            => new AppLifetime(Lifetime, Windows, Tray, Menu, Hotkeys, Paint, () => [s_monitor], s_english).Run();
+            => new AppLifetime(Lifetime, Windows, Tray, Menu, Hotkeys, Paint, () => Enumerations.Complete(s_monitor), s_english).Run();
 
         internal void Send(uint message, nuint wParam = 0, nint lParam = 0) => Windows.Send(MessageWindow, message, wParam, lParam);
     }

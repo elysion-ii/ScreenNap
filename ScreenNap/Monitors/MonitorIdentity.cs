@@ -3,8 +3,9 @@ using System.Globalization;
 namespace ScreenNap.Monitors;
 
 // What identifies a physical monitor across display-path changes (specification MON-7,
-// docs/adr/0005-monitor-identity-by-serial-number-or-connection.md)
-internal readonly record struct MonitorIdentity
+// docs/adr/0005-monitor-identity-by-serial-number-or-connection.md); a class, so no default
+// instance can exist without going through For
+internal sealed record MonitorIdentity
 {
     private MonitorIdentity(string value) => Value = value;
 

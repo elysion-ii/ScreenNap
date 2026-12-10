@@ -48,9 +48,25 @@ public sealed class LoggerTests
     [Trait("Requirement", "LOG-9")]
     internal void Write_NoSink_LogsNothingAndDoesNotThrow()
     {
+        using var earlier = new LogCapture();
         Logger.Use(null);
 
         Logger.Error("Nowhere to go", 5);
+
+        Assert.Empty(earlier.Entries);
+    }
+
+    // A message Windows words in the display language never reaches the log (L10N-5)
+    [Theory]
+    [Trait("Requirement", "L10N-5")]
+    [InlineData("en-US")]
+    [InlineData("ja-JP")]
+    internal void Describe_AnyException_NamesItsTypeAndCodeWithoutItsMessage(string culture)
+    {
+        using var scope = new CultureScope(culture);
+        var exception = new IOException("ファイルは別のプロセスで使用されています。", unchecked((int)0x80070020));
+
+        Assert.Equal("IOException (HRESULT 0x80070020)", Logger.Describe(exception));
     }
 
     [Theory]

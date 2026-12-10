@@ -10,8 +10,8 @@ namespace ScreenNap.Tray;
 internal sealed class TrayIcon : IUserNotifier
 {
     private const uint IconId = 1;
-    private const string NormalIconResource = "icon-normal.ico";
-    private const string ActiveIconResource = "icon-active.ico";
+    internal const string NormalIconResource = "icon-normal.ico";
+    internal const string ActiveIconResource = "icon-active.ico";
     // The small-icon size at 100% scaling
     private const int DefaultIconSize = 16;
     // Version 4 icons show the standard tooltip only with NIF_SHOWTIP (specification TRAY-1, TRAY-2)
@@ -22,6 +22,9 @@ internal sealed class TrayIcon : IUserNotifier
     private readonly ITrayIconApi _api;
     private IntPtr _iconNormal;
     private IntPtr _iconActive;
+    // The Win32 error that kept an icon image from loading, read as it failed (ERR-2)
+    private readonly int _iconNormalError;
+    private readonly int _iconActiveError;
     private bool _created;
 
     internal TrayIcon(IntPtr messageWindowHandle, CultureInfo culture, ITrayIconApi api)
@@ -29,15 +32,21 @@ internal sealed class TrayIcon : IUserNotifier
         _hwnd = messageWindowHandle;
         _culture = culture;
         _api = api;
-        int iconSize = api.SmallIconSize();
+        int iconSize = api.SmallIconSize(out int hresult);
         if (iconSize == 0)
         {
-            Logger.Warn($"The display scaling cannot be read; drawing the tray icon at {DefaultIconSize} pixels");
+            // Named by the code Windows reported, where it reported one (specification L10N-5)
+            if (hresult != 0)
+                Logger.Warn($"The display scaling cannot be read (HRESULT 0x{hresult:X8}); drawing the tray icon at {DefaultIconSize} pixels");
+            else
+                Logger.Warn($"The display scaling cannot be read; drawing the tray icon at {DefaultIconSize} pixels");
             iconSize = DefaultIconSize;
         }
         Logger.Info($"Tray icon size: {iconSize} pixels");
         _iconNormal = api.LoadIcon(NormalIconResource, iconSize);
+        _iconNormalError = _iconNormal == IntPtr.Zero ? api.LastError : 0;
         _iconActive = api.LoadIcon(ActiveIconResource, iconSize);
+        _iconActiveError = _iconActive == IntPtr.Zero ? api.LastError : 0;
     }
 
     // An icon without its image is invisible in the tray, so it counts as no icon; an icon
@@ -46,7 +55,9 @@ internal sealed class TrayIcon : IUserNotifier
     {
         if (_iconNormal == IntPtr.Zero || _iconActive == IntPtr.Zero)
         {
-            Logger.Error($"Tray icon image could not be loaded ({(_iconNormal == IntPtr.Zero ? NormalIconResource : ActiveIconResource)})");
+            Logger.Error(
+                $"Tray icon image could not be loaded ({(_iconNormal == IntPtr.Zero ? NormalIconResource : ActiveIconResource)})",
+                _iconNormal == IntPtr.Zero ? _iconNormalError : _iconActiveError);
             DestroyIcons();
             return TrayIconCreation.ImageMissing;
         }

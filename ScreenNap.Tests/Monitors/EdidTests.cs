@@ -6,6 +6,21 @@ namespace ScreenNap.Tests.Monitors;
 
 public sealed class EdidTests
 {
+    // The EDID base block layout (VESA E-EDID 1.4)
+    private const int BaseBlockLength = 128;
+    private const int ManufacturerOffset = 8;
+    private const int ProductCodeOffset = 10;
+    private const int SerialNumberOffset = 12;
+    private const int FirstDescriptorOffset = 54;
+    private const int DescriptorLength = 18;
+    private const int DescriptorTagOffset = 3;
+    private const int DescriptorTextOffset = 5;
+    private const int DescriptorTextLength = 13;
+    private const byte SerialNumberTag = 0xFF;
+    private const byte MonitorNameTag = 0xFC;
+    private const byte TextEnd = 0x0A;
+    private const byte TextPadding = 0x20;
+
     [Theory]
     [Trait("Requirement", "MON-7")]
     [InlineData(0u, null, null)]
@@ -53,29 +68,30 @@ public sealed class EdidTests
     // given, goes into the first display descriptor, and a monitor-name descriptor follows it
     internal static byte[] Build(ushort manufacturer, ushort productCode, uint numericSerial, string? serialText)
     {
-        var edid = new byte[128];
+        var edid = new byte[BaseBlockLength];
         byte[] header = [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00];
         header.CopyTo(edid, 0);
-        edid[8] = (byte)(manufacturer >> 8);
-        edid[9] = (byte)manufacturer;
-        edid[10] = (byte)productCode;
-        edid[11] = (byte)(productCode >> 8);
-        BitConverter.GetBytes(numericSerial).CopyTo(edid, 12);
+        // The manufacturer ID is big-endian, the product code and numeric serial little-endian
+        edid[ManufacturerOffset] = (byte)(manufacturer >> 8);
+        edid[ManufacturerOffset + 1] = (byte)manufacturer;
+        edid[ProductCodeOffset] = (byte)productCode;
+        edid[ProductCodeOffset + 1] = (byte)(productCode >> 8);
+        BitConverter.GetBytes(numericSerial).CopyTo(edid, SerialNumberOffset);
         if (serialText is not null)
-            WriteDescriptor(edid, 1, 0xFF, serialText);
-        WriteDescriptor(edid, 2, 0xFC, "DELL P2417H");
+            WriteDescriptor(edid, 1, SerialNumberTag, serialText);
+        WriteDescriptor(edid, 2, MonitorNameTag, "DELL P2417H");
         return edid;
     }
 
     private static void WriteDescriptor(byte[] edid, int index, byte tag, string text)
     {
-        int offset = 54 + (index * 18);
-        edid[offset + 3] = tag;
-        byte[] padded = [.. Enumerable.Repeat((byte)0x20, 13)];
+        int offset = FirstDescriptorOffset + (index * DescriptorLength);
+        edid[offset + DescriptorTagOffset] = tag;
+        byte[] padded = [.. Enumerable.Repeat(TextPadding, DescriptorTextLength)];
         byte[] bytes = Encoding.ASCII.GetBytes(text);
         bytes.CopyTo(padded, 0);
-        if (bytes.Length < 13)
-            padded[bytes.Length] = 0x0A;
-        padded.CopyTo(edid, offset + 5);
+        if (bytes.Length < DescriptorTextLength)
+            padded[bytes.Length] = TextEnd;
+        padded.CopyTo(edid, offset + DescriptorTextOffset);
     }
 }

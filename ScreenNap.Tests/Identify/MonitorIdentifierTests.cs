@@ -20,7 +20,7 @@ public sealed class MonitorIdentifierTests
         var overlays = new FakeIdentifyOverlays();
         MonitorInfo first = Monitor("DISPLAY1", 0);
         MonitorInfo second = Monitor("DISPLAY2", 1920);
-        var identifier = new MonitorIdentifier(overlays, new FakeUserNotifier(), () => [first, second], s_english);
+        var identifier = new MonitorIdentifier(overlays, new FakeUserNotifier(), () => Enumerations.Complete(first, second), s_english);
 
         identifier.Toggle();
 
@@ -36,7 +36,7 @@ public sealed class MonitorIdentifierTests
         var identifier = new MonitorIdentifier(overlays, new FakeUserNotifier(), () =>
         {
             enumerations++;
-            return [Monitor("DISPLAY1", 0)];
+            return Enumerations.Complete(Monitor("DISPLAY1", 0));
         }, s_english);
         identifier.Toggle();
 
@@ -47,63 +47,31 @@ public sealed class MonitorIdentifierTests
         Assert.Equal(1, enumerations);
     }
 
-    [Fact]
+    // Rows: every overlay shown, then one overlay missing, one missing and one without its
+    // number, and every overlay missing
+    [Theory]
     [Trait("Requirement", "ERR-8")]
-    internal void Toggle_EveryOverlayFails_NotifiesEveryMonitorNumber()
-    {
-        var overlays = new FakeIdentifyOverlays();
-        overlays.FailingNumbers.UnionWith([1, 2]);
-        var notifier = new FakeUserNotifier();
-        var identifier = new MonitorIdentifier(overlays, notifier, () => [Monitor("DISPLAY1", 0), Monitor("DISPLAY2", 1920)], s_english);
-
-        identifier.Toggle();
-
-        Assert.Equal(["Could not show the identification number on monitor 1, 2."], notifier.Messages);
-    }
-
-    [Fact]
     [Trait("Requirement", "IDN-5")]
-    [Trait("Requirement", "ERR-8")]
-    internal void Toggle_OneOverlayFails_ShowsTheOthersAndNotifiesItsNumber()
+    [InlineData(new int[0], new int[0], new[] { 1, 2, 3 }, null)]
+    [InlineData(new[] { 1 }, new int[0], new[] { 2, 3 }, "1")]
+    [InlineData(new[] { 1 }, new[] { 3 }, new[] { 2, 3 }, "1, 3")]
+    [InlineData(new[] { 1, 2, 3 }, new int[0], new int[0], "1, 2, 3")]
+    internal void Toggle_OverlaysMissingOrWithoutTheirNumber_ShowsTheOthersAndNotifiesTheirNumbersOnce(
+        int[] missing, int[] withoutNumber, int[] expectedShown, string? expectedNumbers)
     {
         var overlays = new FakeIdentifyOverlays();
-        overlays.FailingNumbers.Add(1);
-        var notifier = new FakeUserNotifier();
-        var identifier = new MonitorIdentifier(overlays, notifier, () => [Monitor("DISPLAY1", 0), Monitor("DISPLAY2", 1920)], s_english);
-
-        identifier.Toggle();
-
-        Assert.Equal([2], overlays.Shown.Select(shown => shown.DisplayNumber));
-        Assert.Equal(["Could not show the identification number on monitor 1."], notifier.Messages);
-    }
-
-    [Fact]
-    [Trait("Requirement", "ERR-8")]
-    internal void Toggle_OneOverlayMissingAndOneWithoutItsNumber_NotifiesBothNumbersOnce()
-    {
-        var overlays = new FakeIdentifyOverlays();
-        overlays.FailingNumbers.Add(1);
-        overlays.NumberFailingNumbers.Add(3);
+        overlays.FailingNumbers.UnionWith(missing);
+        overlays.NumberFailingNumbers.UnionWith(withoutNumber);
         var notifier = new FakeUserNotifier();
         var identifier = new MonitorIdentifier(
-            overlays, notifier, () => [Monitor("DISPLAY1", 0), Monitor("DISPLAY2", 1920), Monitor("DISPLAY3", 3840)], s_english);
+            overlays, notifier, () => Enumerations.Complete(Monitor("DISPLAY1", 0), Monitor("DISPLAY2", 1920), Monitor("DISPLAY3", 3840)), s_english);
 
         identifier.Toggle();
 
-        Assert.Equal([2, 3], overlays.Shown.Select(shown => shown.DisplayNumber));
-        Assert.Equal(["Could not show the identification number on monitor 1, 3."], notifier.Messages);
-    }
-
-    [Fact]
-    [Trait("Requirement", "ERR-8")]
-    internal void Toggle_EveryOverlayShown_DoesNotNotify()
-    {
-        var notifier = new FakeUserNotifier();
-        var identifier = new MonitorIdentifier(new FakeIdentifyOverlays(), notifier, () => [Monitor("DISPLAY1", 0)], s_english);
-
-        identifier.Toggle();
-
-        Assert.Empty(notifier.Messages);
+        Assert.Equal(expectedShown, overlays.Shown.Select(shown => shown.DisplayNumber));
+        Assert.Equal(
+            expectedNumbers is null ? [] : [$"Could not show the identification number on monitor {expectedNumbers}."],
+            notifier.Messages);
     }
 
     [Theory]
@@ -120,7 +88,7 @@ public sealed class MonitorIdentifierTests
         MonitorInfo first = Monitor("DISPLAY1", 0);
         MonitorInfo second = Monitor("DISPLAY2", 1920);
         MonitorInfo third = Monitor("DISPLAY3", 3840);
-        var identifier = new MonitorIdentifier(overlays, new FakeUserNotifier(), () => [first, second, third], s_english);
+        var identifier = new MonitorIdentifier(overlays, new FakeUserNotifier(), () => Enumerations.Complete(first, second, third), s_english);
 
         identifier.Toggle();
 
@@ -137,7 +105,7 @@ public sealed class MonitorIdentifierTests
         overlays.TimerFailingNumbers.UnionWith([1, 2]);
         MonitorInfo first = Monitor("DISPLAY1", 0);
         MonitorInfo second = Monitor("DISPLAY2", 1920);
-        var identifier = new MonitorIdentifier(overlays, new FakeUserNotifier(), () => [first, second], s_english);
+        var identifier = new MonitorIdentifier(overlays, new FakeUserNotifier(), () => Enumerations.Complete(first, second), s_english);
 
         identifier.Toggle();
 
@@ -146,17 +114,37 @@ public sealed class MonitorIdentifierTests
 
     [Fact]
     [Trait("Requirement", "IDN-6")]
-    [Trait("Requirement", "MON-6")]
     internal void Toggle_NoMonitor_ShowsNothingAndDoesNotNotify()
     {
         var overlays = new FakeIdentifyOverlays();
         var notifier = new FakeUserNotifier();
-        var identifier = new MonitorIdentifier(overlays, notifier, () => [], s_english);
+        var identifier = new MonitorIdentifier(overlays, notifier, () => Enumerations.Complete(), s_english);
 
         identifier.Toggle();
 
         Assert.Empty(overlays.Shown);
         Assert.Empty(notifier.Messages);
+    }
+
+    [Theory]
+    [Trait("Requirement", "IDN-6")]
+    [Trait("Requirement", "ERR-13")]
+    [Trait("Requirement", "MON-6")]
+    [InlineData(0)]
+    [InlineData(1)]
+    internal void Toggle_IncompleteReading_ShowsTheMonitorsFoundAndNotifiesOnce(int found)
+    {
+        var overlays = new FakeIdentifyOverlays();
+        var notifier = new FakeUserNotifier();
+        MonitorInfo[] monitors = [.. new[] { Monitor("DISPLAY1", 0) }.Take(found)];
+        var identifier = new MonitorIdentifier(overlays, notifier, () => new MonitorEnumeration(monitors, false), s_english);
+        using var log = new LogCapture();
+
+        identifier.Toggle();
+
+        Assert.Equal(found, overlays.Shown.Count);
+        Assert.Equal(["ScreenNap cannot read the monitors right now. Try again in a moment."], notifier.Messages);
+        LogAssert.Logged(log, "ERROR", $"Identification overlays shown for {found} monitor(s) only");
     }
 
     private static MonitorInfo Monitor(string path, int left)

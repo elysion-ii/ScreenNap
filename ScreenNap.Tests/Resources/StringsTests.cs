@@ -16,6 +16,9 @@ public sealed class StringsTests
     [Trait("Requirement", "ERR-1")]
     [Trait("Requirement", "ERR-2")]
     [Trait("Requirement", "ERR-12")]
+    [Trait("Requirement", "ERR-13")]
+    [Trait("Requirement", "ERR-14")]
+    [Trait("Requirement", "MENU-11")]
     [InlineData("fr-FR", nameof(Strings.MenuReleaseAll), "Release All")]
     [InlineData("en-US", nameof(Strings.MenuReleaseAll), "Release All")]
     [InlineData("ja-JP", nameof(Strings.MenuReleaseAll), "すべて解除")]
@@ -67,6 +70,15 @@ public sealed class StringsTests
     [InlineData("fr-FR", nameof(Strings.NotifyOverlaysNotCreated), "Could not show the identification number on monitor {0}.")]
     [InlineData("en-US", nameof(Strings.NotifyOverlaysNotCreated), "Could not show the identification number on monitor {0}.")]
     [InlineData("ja-JP", nameof(Strings.NotifyOverlaysNotCreated), "モニター {0} に識別番号を表示できませんでした。")]
+    [InlineData("fr-FR", nameof(Strings.MenuMonitorsUnreadable), "Some monitors could not be read. Open this menu again.")]
+    [InlineData("en-US", nameof(Strings.MenuMonitorsUnreadable), "Some monitors could not be read. Open this menu again.")]
+    [InlineData("ja-JP", nameof(Strings.MenuMonitorsUnreadable), "一部のモニターを読み取れませんでした。メニューを開き直してください。")]
+    [InlineData("fr-FR", nameof(Strings.NotifyMonitorsUnreadable), "ScreenNap cannot read the monitors right now. Try again in a moment.")]
+    [InlineData("en-US", nameof(Strings.NotifyMonitorsUnreadable), "ScreenNap cannot read the monitors right now. Try again in a moment.")]
+    [InlineData("ja-JP", nameof(Strings.NotifyMonitorsUnreadable), "現在モニターを読み取れません。しばらくしてからもう一度操作してください。")]
+    [InlineData("fr-FR", nameof(Strings.NotifyMenuNotOpened), "The menu could not be opened. Click the tray icon again.")]
+    [InlineData("en-US", nameof(Strings.NotifyMenuNotOpened), "The menu could not be opened. Click the tray icon again.")]
+    [InlineData("ja-JP", nameof(Strings.NotifyMenuNotOpened), "メニューを開けませんでした。トレイアイコンをもう一度クリックしてください。")]
     internal void Value_AnyCultureAndKey_SelectsTheResourceSetForThatCulture(string culture, string key, string expected)
     {
         Assert.Equal(expected, Value(key, CultureInfo.GetCultureInfo(culture)));
@@ -95,7 +107,7 @@ public sealed class StringsTests
     [Trait("Requirement", "L10N-4")]
     internal void Lookup_MissingKey_ReturnsTheKey()
     {
-        var resources = new ResourceManager("ScreenNap.Resources.Strings", typeof(Strings).Assembly);
+        var resources = new ResourceManager(Strings.ResourceBaseName, typeof(Strings).Assembly);
 
         Assert.Equal("NoSuchKey", LocalizedText.Lookup(resources, "NoSuchKey", CultureInfo.GetCultureInfo("ja-JP")));
     }
@@ -119,6 +131,9 @@ public sealed class StringsTests
         nameof(Strings.NotifyBlackoutNotRestored) => Strings.NotifyBlackoutNotRestored(culture),
         nameof(Strings.NotifyHotkeysUnavailable) => Strings.NotifyHotkeysUnavailable(culture),
         nameof(Strings.NotifyOverlaysNotCreated) => Strings.NotifyOverlaysNotCreated(culture),
+        nameof(Strings.MenuMonitorsUnreadable) => Strings.MenuMonitorsUnreadable(culture),
+        nameof(Strings.NotifyMonitorsUnreadable) => Strings.NotifyMonitorsUnreadable(culture),
+        nameof(Strings.NotifyMenuNotOpened) => Strings.NotifyMenuNotOpened(culture),
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown resource key"),
     };
 }

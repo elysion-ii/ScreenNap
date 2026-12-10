@@ -133,7 +133,7 @@ public sealed class BlackoutManagerExplorationTests
             Topology = topology;
             _manager = new BlackoutManager(_factory, new FakeUserNotifier(), s_english);
             _manager.ActiveCountChanged += () => _trayCount = _manager.ActiveCount;
-            _menu = new ContextMenu(_manager, () => Topology, new FakePopupMenuApi(), () => { }, s_english);
+            _menu = new ContextMenu(_manager, () => Enumerations.Complete(Topology), new FakePopupMenuApi(), new FakeUserNotifier(), () => { }, s_english);
         }
 
         internal MonitorInfo[] Topology { get; private set; }
@@ -176,7 +176,7 @@ public sealed class BlackoutManagerExplorationTests
                     break;
                 case StepKind.DisplayChange:
                     Topology = s_topologies[step.Argument];
-                    _manager.Reconcile(Topology);
+                    _manager.Reconcile(Enumerations.Complete(Topology));
                     _live.IntersectWith(Topology.Select(KeyOf));
                     foreach (MonitorInfo monitor in Topology)
                     {

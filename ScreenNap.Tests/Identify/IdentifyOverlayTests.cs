@@ -7,7 +7,7 @@ namespace ScreenNap.Tests.Identify;
 
 public sealed class IdentifyOverlayTests
 {
-    private const string OverlayClass = "ScreenNap_Identify";
+    private const string OverlayClass = IdentifyOverlay.ClassName;
     private static readonly RECT s_monitor = new() { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
 
     [Theory]
@@ -66,7 +66,7 @@ public sealed class IdentifyOverlayTests
 
         Assert.Equal(new OverlayShowResult(true, true, false), result);
         Assert.True(overlays.AnyShown);
-        LogAssert.Logged(log, "WARN", logged);
+        LogAssert.Logged(log, "ERROR", logged);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class IdentifyOverlayTests
         OverlayShowResult result = new IdentifyOverlay(api, new FakeOverlayPaintApi()).Show(1, s_monitor, startsClosingTimer: true);
 
         Assert.False(result.NumberDrawn);
-        LogAssert.Logged(log, "WARN", "UpdateWindow failed for the identify overlay on monitor 1");
+        LogAssert.Logged(log, "ERROR", "UpdateWindow failed for the identify overlay on monitor 1");
     }
 
     [Fact]
@@ -113,36 +113,25 @@ public sealed class IdentifyOverlayTests
 
         Assert.True(overlays.AnyShown);
         LogAssert.Logged(log, "WARN", "DrawTextW failed for the identify overlay on monitor 1");
+        Assert.DoesNotContain(log.Entries, entry => entry.Level == "ERROR");
     }
 
-    [Fact]
+    [Theory]
     [Trait("Requirement", "ERR-10")]
-    internal void Show_ClosingTimerCannotStart_LogsItAndShowsTheOverlayWithoutTheTimer()
+    [Trait("Requirement", "IDN-3")]
+    [InlineData(true, false, "SetTimer failed for identify overlay dismissal on monitor 1")]
+    [InlineData(false, true, "SetTimer failed for identify overlay topmost maintenance on monitor 1")]
+    internal void Show_TimerCannotStart_LogsItAndShowsTheOverlay(bool closingTimerFails, bool expectedClosingTimer, string logged)
     {
         var api = new FakeWindowApi();
-        api.TimerStartFails = (_, interval) => IsClosingTimer(interval);
+        api.TimerStartFails = (_, interval) => IsClosingTimer(interval) == closingTimerFails;
         var overlays = new IdentifyOverlay(api, new FakeOverlayPaintApi());
         using var log = new LogCapture();
 
-        Assert.Equal(new OverlayShowResult(true, false, true), overlays.Show(1, s_monitor, startsClosingTimer: true));
+        Assert.Equal(new OverlayShowResult(true, expectedClosingTimer, true), overlays.Show(1, s_monitor, startsClosingTimer: true));
 
         Assert.True(overlays.AnyShown);
-        LogAssert.Logged(log, "WARN", "SetTimer failed for identify overlay dismissal on monitor 1");
-    }
-
-    [Fact]
-    [Trait("Requirement", "ERR-10")]
-    internal void Show_TopmostTimerCannotStart_LogsItAndShowsTheOverlay()
-    {
-        var api = new FakeWindowApi();
-        api.TimerStartFails = (_, interval) => !IsClosingTimer(interval);
-        var overlays = new IdentifyOverlay(api, new FakeOverlayPaintApi());
-        using var log = new LogCapture();
-
-        Assert.Equal(new OverlayShowResult(true, true, true), overlays.Show(1, s_monitor, startsClosingTimer: true));
-
-        Assert.True(overlays.AnyShown);
-        LogAssert.Logged(log, "WARN", "SetTimer failed for identify overlay topmost maintenance on monitor 1");
+        LogAssert.Logged(log, "WARN", logged);
     }
 
     [Fact]
@@ -231,6 +220,35 @@ public sealed class IdentifyOverlayTests
         Assert.Equal(2, api.Positions.Count);
     }
 
-    // The closing timer is the overlay's timer of about three seconds (specification IDN-3)
+    [Fact]
+    [Trait("Requirement", "IDN-3")]
+    internal void Show_ClosingOverlay_RestoresItsPlaceEvery250MillisecondsAndClosesAfterThreeSeconds()
+    {
+        var api = new FakeWindowApi();
+
+        new IdentifyOverlay(api, new FakeOverlayPaintApi()).Show(1, s_monitor, startsClosingTimer: true);
+
+        Assert.Equal([250u, 3000u], api.Timers.Values.Order());
+    }
+
+    [Theory]
+    [Trait("Requirement", "ERR-9")]
+    [Trait("Requirement", "IDN-5")]
+    [InlineData(false, "Failed to create identify overlay for monitor 1")]
+    [InlineData(true, "SetWindowPos failed to show identify overlay for monitor 1")]
+    internal void Show_OverlayCannotBeCreatedOrShown_FailsAndLogsAnError(bool showFails, string logged)
+    {
+        var api = new FakeWindowApi { SetWindowPosFails = showFails };
+        if (!showFails)
+            api.ClassesFailingCreation.Add(OverlayClass);
+        using var log = new LogCapture();
+
+        Assert.Equal(OverlayShowResult.Failed, new IdentifyOverlay(api, new FakeOverlayPaintApi()).Show(1, s_monitor, startsClosingTimer: true));
+
+        Assert.Empty(api.LiveWindows(OverlayClass));
+        LogAssert.Logged(log, "ERROR", logged);
+    }
+
+    // The closing timer is the overlay's three-second timer (specification IDN-3)
     private static bool IsClosingTimer(uint intervalMs) => intervalMs == 3000;
 }

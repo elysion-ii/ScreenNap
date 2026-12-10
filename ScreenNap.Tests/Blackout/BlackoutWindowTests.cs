@@ -8,7 +8,7 @@ namespace ScreenNap.Tests.Blackout;
 
 public sealed class BlackoutWindowTests
 {
-    private const string BlackoutClass = "ScreenNap_Blackout";
+    private const string BlackoutClass = BlackoutWindowFactory.ClassName;
     private static readonly MonitorInfo s_monitor = new(
         @"\\.\DISPLAY1", "Monitor", new RECT { Left = -1920, Top = 0, Right = 0, Bottom = 1080 }, false, MonitorIdentity.For(null, "connection 1"));
 
@@ -29,6 +29,21 @@ public sealed class BlackoutWindowTests
     }
 
     [Fact]
+    [Trait("Requirement", "BLK-1")]
+    internal void Create_ClassCannotBeRegistered_FailsWithoutTryingToCreateTheWindow()
+    {
+        var api = new FakeWindowApi();
+        api.ClassesFailingRegistration.Add(BlackoutClass);
+        using var log = new LogCapture();
+
+        Assert.Null(new BlackoutWindowFactory(api).Create(s_monitor));
+
+        Assert.Empty(api.Windows);
+        LogAssert.Logged(log, "ERROR", "RegisterClassExW failed for blackout window");
+        Assert.Single(log.Entries, entry => entry.Level == "ERROR");
+    }
+
+    [Fact]
     [Trait("Requirement", "WIN-3")]
     internal void TopmostTimer_Tick_RestoresTheTopmostPositionWithoutMovingResizingOrActivating()
     {
@@ -39,6 +54,7 @@ public sealed class BlackoutWindowTests
 
         api.Tick(handle);
 
+        Assert.Equal(1000u, Assert.Single(api.Timers).Value);
         Assert.Equal(
             [(handle, WindowStyles.HWND_TOPMOST, 0, 0, 0, 0, WindowStyles.SWP_NOMOVE | WindowStyles.SWP_NOSIZE | WindowStyles.SWP_NOACTIVATE)],
             api.Positions);
@@ -66,7 +82,7 @@ public sealed class BlackoutWindowTests
     internal void TopmostTimer_PositionCannotBeRestored_LogsItAndKeepsTheBlackout()
     {
         var api = new FakeWindowApi();
-        IBlackoutWindow window = new BlackoutWindowFactory(api).Create(s_monitor)!;
+        Assert.NotNull(new BlackoutWindowFactory(api).Create(s_monitor));
         (IntPtr handle, _) = Single(api);
         api.SetWindowPosFails = true;
         using var log = new LogCapture();
@@ -78,16 +94,19 @@ public sealed class BlackoutWindowTests
     }
 
     [Theory]
-    [Trait("Requirement", "ERR-10")]
+    [Trait("Requirement", "ERR-4")]
+    [Trait("Requirement", "ERR-9")]
     [InlineData(WindowStyles.WM_RBUTTONUP, "right-click")]
     [InlineData(WindowStyles.WM_LBUTTONDBLCLK, "double-click")]
-    internal void Dismissal_WindowCannotBeClosed_LogsItAndKeepsTheBlackout(uint mouseMessage, string gesture)
+    internal void Dismissal_WindowCannotBeClosed_KeepsTheBlackoutAndReportsTheFailure(uint mouseMessage, string gesture)
     {
         var api = new FakeWindowApi();
         IBlackoutWindow window = new BlackoutWindowFactory(api).Create(s_monitor)!;
         (IntPtr handle, _) = Single(api);
         int destroyedNotices = 0;
+        var failedDismissals = new List<IBlackoutWindow>();
         window.OnDestroyed = _ => destroyedNotices++;
+        window.OnDismissFailed = failedDismissals.Add;
         api.ClassesFailingDestruction.Add(BlackoutClass);
         using var log = new LogCapture();
 
@@ -95,7 +114,9 @@ public sealed class BlackoutWindowTests
 
         Assert.True(api.Windows[handle].IsAlive);
         Assert.Equal(0, destroyedNotices);
-        LogAssert.Logged(log, "WARN", $@"DestroyWindow failed after {gesture} on blackout window \\.\DISPLAY1");
+        Assert.Equal([window], failedDismissals);
+        Assert.False(window.UserDismissed);
+        LogAssert.Logged(log, "ERROR", $@"DestroyWindow failed after {gesture} on blackout window \\.\DISPLAY1");
     }
 
     [Fact]
@@ -126,7 +147,7 @@ public sealed class BlackoutWindowTests
         window.OnDestroyed = _ => destroyedNotices++;
         using var log = new LogCapture();
 
-        Assert.True(window.Destroy());
+        Assert.True(window.Destroy(out _));
 
         Assert.Equal(1, destroyedNotices);
         Assert.False(window.UserDismissed);

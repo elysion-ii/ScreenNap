@@ -96,7 +96,7 @@ internal static partial class User32
     internal static partial IntPtr SetCursor(IntPtr hCursor);
 
     // MessageBox
-    [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]
+    [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int MessageBoxW(IntPtr hWnd, string lpText, string lpCaption, uint uType);
 
     // Display devices

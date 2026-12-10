@@ -85,18 +85,29 @@ internal sealed class FakeTrayIconApi : ITrayIconApi
         _version = 0;
     }
 
-    // The small-icon size Windows reports; zero stands for a scaling that cannot be read
+    // The small-icon size Windows reports; zero stands for a scaling that cannot be read, with
+    // ScalingFailure as the HRESULT Windows reports for it
     internal int SmallIconPixels { get; set; } = 16;
+    internal int ScalingFailure { get; set; }
     // The size each icon was loaded at
     internal List<int> LoadedSizes { get; } = [];
 
-    public int SmallIconSize() => SmallIconPixels;
+    public int SmallIconSize(out int hresult)
+    {
+        hresult = SmallIconPixels == 0 ? ScalingFailure : 0;
+        return SmallIconPixels;
+    }
 
     public IntPtr LoadIcon(string resourceFileName, int pixelSize)
     {
         LoadedSizes.Add(pixelSize);
-        return IconsFailingToLoad.Contains(resourceFileName) ? IntPtr.Zero
-            : resourceFileName.Contains("active", StringComparison.Ordinal) ? ActiveIcon : NormalIcon;
+        if (IconsFailingToLoad.Contains(resourceFileName))
+        {
+            LastError = FailureError;
+            return IntPtr.Zero;
+        }
+        LastError = 0;
+        return resourceFileName == TrayIcon.ActiveIconResource ? ActiveIcon : NormalIcon;
     }
 
     public bool DestroyIcon(IntPtr icon)

@@ -59,6 +59,20 @@ internal static class WindowStyles
     internal const uint QDC_ONLY_ACTIVE_PATHS = 0x00000002;
     internal const uint DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
     internal const uint DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
+    internal const int ERROR_SUCCESS = 0;
+    internal const int ERROR_INSUFFICIENT_BUFFER = 122;
+
+    // CreateIconFromResourceEx: the icon format version it expects
+    internal const uint ICON_RESOURCE_VERSION = 0x00030000;
+
+    // GetMessageW: the return value of a failed call
+    internal const int GET_MESSAGE_FAILED = -1;
+
+    // Registry: the key of a device's instance, and the value under its device parameters
+    // where the display driver stores a monitor's EDID
+    internal const string DeviceEnumRegistryKey = @"SYSTEM\CurrentControlSet\Enum";
+    internal const string DeviceParametersRegistryKey = "Device Parameters";
+    internal const string EdidRegistryValue = "EDID";
 
     // Configuration manager
     internal const uint CR_SUCCESS = 0;

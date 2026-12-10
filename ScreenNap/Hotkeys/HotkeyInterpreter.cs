@@ -6,14 +6,19 @@ namespace ScreenNap.Hotkeys;
 internal static class HotkeyInterpreter
 {
     private const int MonitorHotkeyCount = 9;
-    private const int MonitorHotkeyIdBase = 3000;
-    private const int IdentifyHotkeyId = 3009;
+    internal const int MonitorHotkeyIdBase = 3000;
+    internal const int IdentifyHotkeyId = 3009;
     private const int IdentifyDigit = 0;
+
+    // The modifiers every hotkey is registered with, and the same combination as the user
+    // reads it: keep the two together (specification HK-1)
+    internal const uint Modifiers = WindowStyles.MOD_CONTROL | WindowStyles.MOD_SHIFT | WindowStyles.MOD_ALT | WindowStyles.MOD_NOREPEAT;
+    private const string ModifiersText = "Ctrl+Shift+Alt+";
 
     internal static IReadOnlyList<int> HotkeyIds { get; } =
         [.. Enumerable.Range(MonitorHotkeyIdBase, MonitorHotkeyCount), IdentifyHotkeyId];
 
-    internal static string CombinationFor(int digit) => string.Create(CultureInfo.InvariantCulture, $"Ctrl+Shift+Alt+{digit}");
+    internal static string CombinationFor(int digit) => string.Create(CultureInfo.InvariantCulture, $"{ModifiersText}{digit}");
 
     internal static int DigitFor(int hotkeyId)
         => hotkeyId == IdentifyHotkeyId ? IdentifyDigit : hotkeyId - MonitorHotkeyIdBase + 1;
@@ -23,12 +28,12 @@ internal static class HotkeyInterpreter
     internal static HotkeyAction Interpret(int hotkeyId)
     {
         if (hotkeyId == IdentifyHotkeyId)
-            return new HotkeyAction(HotkeyActionKind.Identify);
+            return HotkeyAction.Identify;
 
         int monitorIndex = hotkeyId - MonitorHotkeyIdBase;
         return monitorIndex >= 0 && monitorIndex < MonitorHotkeyCount
-            ? new HotkeyAction(HotkeyActionKind.ToggleMonitor, monitorIndex)
-            : new HotkeyAction(HotkeyActionKind.None);
+            ? HotkeyAction.ToggleMonitor(monitorIndex)
+            : HotkeyAction.None;
     }
 
     // A digit pressed while the digit of the last hotkey acted on is still held is part of a

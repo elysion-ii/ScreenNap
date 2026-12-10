@@ -14,20 +14,23 @@ internal sealed class BlackoutWindow : IBlackoutWindow
     private readonly Action _raised;
     private IntPtr _handle;
 
-    internal BlackoutWindow(IWindowApi api, IntPtr handle, string devicePath, MonitorIdentity? identity, long createdTick, Action raised)
+    internal BlackoutWindow(IWindowApi api, IntPtr handle, MonitorInfo monitor, long createdTick, Action raised)
     {
         _api = api;
         _raised = raised;
         _handle = handle;
-        DevicePath = devicePath;
-        Identity = identity;
+        DevicePath = monitor.DevicePath;
+        FriendlyName = monitor.FriendlyName;
+        Identity = monitor.Identity;
         _cursorIdleTracker = new CursorIdleTracker(createdTick);
     }
 
     public string DevicePath { get; }
+    public string FriendlyName { get; }
     public MonitorIdentity? Identity { get; }
     public bool UserDismissed { get; private set; }
     public Action<IBlackoutWindow>? OnDestroyed { get; set; }
+    public Action<IBlackoutWindow>? OnDismissFailed { get; set; }
 
     // The blackout works without the timer; it only stops reasserting its topmost position
     // (specification WIN-3, ERR-9)
@@ -37,15 +40,13 @@ internal sealed class BlackoutWindow : IBlackoutWindow
             Logger.Warn($"SetTimer failed for blackout window {DevicePath}", _api.LastError);
     }
 
-    public bool Destroy()
+    public bool Destroy(out int win32Error)
     {
-        if (_handle == IntPtr.Zero)
+        win32Error = 0;
+        if (_handle == IntPtr.Zero || _api.DestroyWindow(_handle))
             return true;
 
-        if (_api.DestroyWindow(_handle))
-            return true;
-
-        Logger.Warn($"DestroyWindow failed for blackout window {DevicePath}", _api.LastError);
+        win32Error = _api.LastError;
         return false;
     }
 
@@ -80,18 +81,20 @@ internal sealed class BlackoutWindow : IBlackoutWindow
                 return 0;
 
             case WindowStyles.WM_MOUSEMOVE:
-                int x = (short)(lParam & 0xFFFF);
-                int y = (short)((lParam >> 16) & 0xFFFF);
+                int x = MessageParameter.SignedLowWord(lParam);
+                int y = MessageParameter.SignedHighWord(lParam);
                 if (_cursorIdleTracker.OnMouseMove(x, y, Environment.TickCount64) == CursorAction.Show)
                 {
                     IntPtr cursor = _api.LoadSystemCursor(WindowStyles.IDC_ARROW);
                     if (cursor != IntPtr.Zero)
                         _api.SetCursor(cursor);
+                    else
+                        Logger.Warn($"LoadCursorW failed to show the cursor over blackout window {DevicePath}", _api.LastError);
                 }
                 return 0;
 
             case WindowStyles.WM_SETCURSOR:
-                if ((lParam & 0xFFFF) == WindowStyles.HTCLIENT && _cursorIdleTracker.IsHidden)
+                if (MessageParameter.LowWord(lParam) == WindowStyles.HTCLIENT && _cursorIdleTracker.IsHidden)
                 {
                     _api.SetCursor(IntPtr.Zero);
                     return 1;
@@ -123,10 +126,16 @@ internal sealed class BlackoutWindow : IBlackoutWindow
         return _api.DefWindowProc(_handle, msg, wParam, lParam);
     }
 
+    // A window that stays was not dismissed, so a later close for another reason keeps the
+    // monitor desired (specification ERR-4, INV-4)
     private void Dismiss(string gesture)
     {
         UserDismissed = true;
-        if (!_api.DestroyWindow(_handle))
-            Logger.Warn($"DestroyWindow failed after {gesture} on blackout window {DevicePath}", _api.LastError);
+        if (_api.DestroyWindow(_handle))
+            return;
+
+        UserDismissed = false;
+        Logger.Error($"DestroyWindow failed after {gesture} on blackout window {DevicePath}", _api.LastError);
+        OnDismissFailed?.Invoke(this);
     }
 }

@@ -13,7 +13,7 @@ internal sealed class LogCapture : ILogSink, IDisposable
 
     internal List<Entry> Entries { get; } = [];
 
-    public void Write(DateTimeOffset timestamp, string level, string message) => Entries.Add(new Entry(level, message));
+    public void Write(DateTimeOffset timestamp, LogLevel level, string message) => Entries.Add(new Entry(LogFile.LevelName(level), message));
 
     public void Dispose() => Logger.Use(null);
 

@@ -1,11 +1,13 @@
 # Specifications
 
 Shared rules defining what a specification states about every decision of an application,
-where each answer comes from, and how existing implementation behavior lacking an answer
-is classified and tracked. A decision left unspecified is settled silently by whoever
-writes the code; formal defects such as unmatched branches, check-then-act races, failed
-reads interpreted as negative matches, and unverified boundary values arise from unstated
-decisions. How a specification is verified against this file (e.g., model checking,
+who owns each decision and why it holds, where each answer and reason comes from, and how
+existing implementation behavior lacking an answer is classified and tracked. A decision
+left unspecified is settled silently by whoever writes the code; formal defects such as
+unmatched branches, check-then-act races, failed reads interpreted as negative matches,
+and unverified boundary values arise from unstated decisions, and requirements lacking
+decision authority or reasons leave future maintainers unable to tell what can safely
+change. How a specification is verified against this file (e.g., model checking,
 solver, case enumeration, or review) is the application's choice.
 
 Specification structure, requirement text criteria, and requirement IDs are governed by
@@ -17,7 +19,7 @@ requirements by `testing.md` (Requirement Coverage).
 - **Decisions added or modified by a change**: any change that introduces a decision or alters a decision's inputs, classes, or outcomes satisfies this file for that decision.
 - **Complete coverage when specifying from existing code**: when writing a specification from an existing implementation, satisfy this file for every decision in the application.
 - **Existing untouched decisions wait**: decisions predating adoption of this file that no change has touched remain outside scope until specified from code or modified by a change.
-- **Uniform criterion before and after code**: the questions below stay identical whether authoring specifications before implementation or reconstructing them from code; only the permitted answer sources differ (Where Answers Come From).
+- **Uniform criterion before and after code**: the questions below stay identical whether authoring specifications before implementation or reconstructing them from code; only the permitted answer sources differ (Where Answers and Reasons Come From).
 
 ## Decisions
 
@@ -32,7 +34,7 @@ For each decision in scope, the specification answers every question below whose
 holds for that decision.
 
 - **Answered by requirements**: a question is answered when specification requirements (`documentation.md` Requirement IDs) state what the question asks, regardless of which specification section holds them.
-- **Answered or recorded**: when documenting an existing implementation, a question is also accounted for by an entry in an application behavior ledger (Ledgers). The entry does not answer the question: it keeps the question open (unconfirmed) or the code deferred (violation) until an answer source (Where Answers Come From) settles it.
+- **Answered or recorded**: when documenting an existing implementation, a question is also accounted for by an entry in an application behavior ledger (Ledgers). The entry does not answer the question: it keeps the question open (unconfirmed) or the code deferred (violation) until an answer source (Where Answers and Reasons Come From) settles it.
 - **Classes state conditions, not examples**: specify outcome classes via value conditions (e.g., "quantity from 1 to 999"), never by sample values alone; concrete input → output pairs belong in test code (`documentation.md` Document Responsibilities).
 - **Heading IDs name questions**: the uppercase identifier before each question heading (`OUTCOMES`, `SETTINGS`, ...) is used in ledger entries and reviews to reference that question.
 
@@ -72,8 +74,8 @@ Persisted data, settings, and messages often outlive the version that wrote them
 
 Separating a check from its write allows concurrent operations to both pass the check against stale state and violate limits without error.
 
-- **Applies when**: the decision reads state that the operation modifies or bounds (e.g., inventory, balance, quota, uniqueness) — whether stored locally or in another system — and another request, user, process, or instance can alter or decide against that state before the first operation's effect is recorded.
-- **Excluded only by statement**: exempted only when the specification explicitly states that no concurrent operation modifies that state; that statement itself requires a valid answer source (Where Answers Come From).
+- **Applies when**: the decision reads state that the operation modifies or bounds (e.g., inventory, balance, quota, uniqueness) — whether stored locally or in another system — and another request, end user, process, or instance can alter or decide against that state before the first operation's effect is recorded.
+- **Excluded only by statement**: exempted only when the specification explicitly states that no concurrent operation modifies that state; that statement itself requires a valid answer source (Where Answers and Reasons Come From).
 - **Named invariant**: state the invariant condition the shared state always satisfies under a clear name (e.g., `STOCK: item stock is never negative`).
 - **Concurrent conflict outcome**: specify which operation succeeds and what competing operations observe (e.g., rejected with conflict error) while preserving the named invariant.
 - **Admitted means counted**: every admitted operation is counted toward the constrained state where that state lives immediately upon admission, preventing subsequent decisions from overlooking queued or deferred updates.
@@ -159,35 +161,50 @@ Mismatched units, precision, time zones, encodings, or code meanings silently co
 - **Out-of-capacity handling**: specify what happens when a value valid on one side exceeds precision, range, or defined codes on the other.
 - **Constraints from other rules**: e.g., `standard.md` (External Input — Canonicalize, then validate) and, when present, `values.md` (Time and Dates; Machine-Readable Formatting; Text Length and Equivalence).
 
-## Where Answers Come From
+## Where Answers and Reasons Come From
 
-Every answer originates from one of three sources; an unstated answer invented silently by an implementer is an unmade decision.
+Every answer, its decision authority, and its reason originate from authoritative sources below; an unstated answer settled silently by whoever writes code or drafts text (including an AI agent), or a reason guessed from code, is an unmade decision or fabricated rationale.
 
-- **Shared, stack, and application rules**: files under `docs/rules/`. Where rules leave only one compliant answer, that answer enters the specification; where rules permit multiple options, the user chooses.
-- **The user**: the decision maker defining what the application must do — expressed via the triggering request, explicit answers to questions, or existing specification requirements.
-- **Existing code (candidate only)**: when reconstructing specifications from existing code, what the code currently does (including its comments, tests, and guards) is strictly a candidate answer until classified below — never authoritative on its own.
-- **Ask unanswered questions**: ask the user whenever an applicable question is unanswered by rules or existing user decisions; before implementation exists, never write code before obtaining that answer.
+- **Shared, stack, and application rules (`docs/rules/`)**: files under `docs/rules/`. Where rules leave only one compliant answer, that answer enters the specification as a `developer` decision, and the specification states the property that rule protects in its own self-contained words (Decision Authority and Reasons); where rules permit multiple options, a human decision maker chooses.
+- **Human decision makers (`requester` or `developer` — collectively "the decision maker"; never an AI agent)**:
+  - **`requester`**: the party defining what is wanted of the application (e.g., customer, business stakeholder, product owner, agreed upstream specification — or the usage-requirement role when one person acts in both roles), expressed via the triggering request, explicit answers, or existing requester requirements. Developers never alter a `requester` decision unilaterally without requester agreement.
+  - **`developer`**: the human engineering or design side building the application, settling behavioral choices where the requester did not mandate one specific option (including explicitly approving an option proposed by an AI agent; an AI agent never acts as a decision maker or approves its own proposals). Developers may revise a `developer` decision later while preserving its stated reason and `docs/rules/`.
+- **Existing code (candidate only)**: when reconstructing specifications from existing code, what the code currently does (including its tests and guards) is strictly a candidate answer — and any explanation in code comments is strictly a candidate reason — until confirmed by a human decision maker.
+- **Ask unanswered questions**: ask the human decision maker whenever an applicable question — or a decision's authority (`requester` vs `developer`) or reason — is unanswered by rules or existing confirmed decisions; before implementation exists, never write code before obtaining the answer, its authority, and its reason.
+
+## Decision Authority and Reasons
+
+- **Per-decision granularity**: inside every specification requirement (`documentation.md` Requirement IDs), make both the decision owner (`requester` or `developer`) and the reason explicit for **each behavioral decision and constraint** — including event, error, and boundary outcomes, deliberate omissions or prohibitions ("do not ..."), exceptions to common specification requirements, and chosen thresholds, limits, or comparison and ordering rules — rather than attaching one generic purpose sentence to a multi-decision requirement heading. Purely enumerative presentation conventions (e.g., visual control or column layout order, or fixed message wording strings) require no per-item reason unless that arrangement or wording itself protects a constraint (e.g., uniform error wording preventing account enumeration).
+- **Permitted reason states**: never omit a reason silently and never invent or infer one from code, comments, or tests. State whichever of the following applies:
+  1. **`requester` constraint or goal**: the business or operational intent the requester wants preserved — or, solely when the requester or an agreed upstream document mandated the behavior without disclosing why, an explicit statement that the requester's reason was not provided.
+  2. **`developer` protected property**: the engineering constraint, invariant, or failure mode the choice prevents.
+  3. **`developer` unconstrained default or simplification**: an explicit statement of its practical role (e.g., deterministic initial sort order, bounded integer type, avoiding an extra query) together with the fact that no external or domain constraint depends on keeping it. **A new `developer` decision never records its reason as unknown.**
+  4. **Unrecorded legacy history (existing-code reconstruction only)**: solely when specifying an existing implementation whose behavior the decision maker confirms keeping while neither original decision owner nor rationale survives, an explicit statement that historical authority and rationale are unrecorded.
+- **Self-contained in the specification**:
+  - Never outsource a specification reason to `docs/rules/` or external provenance (`documentation.md` Writing): `docs/rules/` files are updated or retired across rule synchronizations and erase outsourced rationale when rules change, so even rule-dictated answers state the protected property in the specification's own words (noting when no additional domain constraint locks that choice).
+  - Where one requirement heading combines `requester` and `developer` choices, distinguish authority and reason at each choice rather than grouping provenance citations only in a shared footer (a specification-level legend declaring which upstream IDs denote `requester` agreements suffices for single-authority items).
+  - A requirement that delegates unchanged behavior to a common requirement within the **same application's specification** relies on the self-contained reason in that common requirement, adding a local reason only where it specializes or overrides the common behavior. Offload rejected alternatives, revisit conditions, or rationale shared across multiple requirements to `docs/adr/` (`documentation.md` Writing), keeping a one-sentence conclusion and relative path inline.
 
 ## Classifying an Implementation's Behavior
 
 Applies when deriving specifications from existing code across every applicable question of every decision. Classify each code answer strictly into the first matching category (only these three exist):
 
-1. **Violation**: code behavior breaks a rule under `docs/rules/`, contradicts an existing specification requirement, or conflicts with a user answer.
-2. **Specified**: rules permit only the code's behavior, or the user explicitly confirms it.
+1. **Violation**: code behavior breaks a rule under `docs/rules/`, contradicts an existing specification requirement, or conflicts with a decision maker's answer.
+2. **Specified**: rules permit only the code's behavior, or the decision maker explicitly confirms it.
 3. **Unconfirmed**: all other observed code behaviors, including ambiguity reading the code alone cannot resolve.
 
-Comments, tests, or guards inside the code never elevate an answer out of Unconfirmed: they show developer intent rather than user decision.
+Comments, tests, or guards inside the code never elevate an answer out of Unconfirmed: they show only what was previously written in source, never a confirmed decision.
 
 ## Handling Each Class
 
-- **Specified → requirement**: state specified answers as specification requirements (`documentation.md` Requirement IDs) with matching test coverage (`testing.md`).
-- **Violation → user decides fix or defer**: never fix a violation unilaterally without user approval.
-- **Fixed violation**: update the specification to state the compliant rule/user answer as a requirement and fix the code in the same change.
+- **Specified → requirement**: state specified answers as specification requirements (`documentation.md` Requirement IDs) with their decision authority and self-contained reason (`Decision Authority and Reasons`) and matching test coverage (`testing.md`). When specifying an existing application from code, existing specification statements lacking decision authority or a reason remain `Specified` requirements rather than moving to `unconfirmed-behavior.md`, and have their authority and reason confirmed with the decision maker (or explicitly recorded as unrecorded legacy history if lost).
+- **Violation → decision maker decides fix or defer**: never fix a violation unilaterally without the decision maker's approval.
+- **Fixed violation**: update the specification to state the compliant rule or confirmed answer (with its authority and reason) as a requirement and fix the code in the same change.
 - **Deferred violation**: record it in the violation ledger with the target compliant behavior (or permissible rule choices if undecided); keep current code unchanged and never state violating behavior as a specification requirement.
-- **Contradicted existing requirement**: when code conflicts with an existing spec statement, the user may update the spec to match code (making it Specified); if deferred instead, move that requirement out of the specification into the violation ledger so the specification never makes false claims about current code.
-- **Unconfirmed → ask user**: present to the user; if confirmed, promote to Specified; if rejected in favor of another behavior, classify the current code as a Violation.
-- **Unanswered → record in unconfirmed ledger**: until the user responds, leave code unchanged, keep it out of the specification, and record it in the unconfirmed ledger.
-- **Resolving ledger entries**: any change altering behavior recorded in either ledger resolves that ledger entry in the same change (via user answer for Unconfirmed, or code fix for Violation).
+- **Contradicted existing requirement**: when code conflicts with an existing spec statement, the decision maker may update the spec to match code (making it Specified); if deferred instead, move that requirement out of the specification into the violation ledger so the specification never makes false claims about current code.
+- **Unconfirmed → ask decision maker**: present to the decision maker; if confirmed, promote to Specified; if rejected in favor of another behavior, classify the current code as a Violation.
+- **Unanswered → record in unconfirmed ledger**: until the decision maker responds, leave code unchanged, keep it out of the specification, and record it in the unconfirmed ledger.
+- **Resolving ledger entries**: any change altering behavior recorded in either ledger resolves that ledger entry in the same change (via decision-maker answer for Unconfirmed, or code fix for Violation).
 
 ## Ledgers
 
@@ -196,6 +213,6 @@ Ledgers record actual implementation behaviors deliberately excluded from the sp
 - **Ledger paths**: for application identifier `<App>` (from `AGENTS.md` Applications), place the unconfirmed ledger at `docs/references/<App>/unconfirmed-behavior.md` and the violation ledger at `docs/references/<App>/violating-behavior.md`. Migrate any pre-existing single-file `docs/references/<App>.md` into `docs/references/<App>/` (`documentation.md` Application Scope).
 - **Read alongside specification**: read both ledgers whenever reading `<App>`'s specification (before changes and in AUDIT step 1 of `standard.md`).
 - **Entry structure**: record one entry per `(decision, question ID)` naming the decision, question heading ID, observed code behavior, code location (file and symbol), and whether comments, tests, or guards assert it.
-- **Additional unconfirmed fields**: include the exact question for the user and the options rules allow.
+- **Additional unconfirmed fields**: include the exact question for the decision maker (covering decision authority and reason alongside the behavior) and the options rules allow.
 - **Additional violation fields**: cite the violated rule or spec requirement and the target compliant fix (or allowed rule options).
 - **Retire when resolved**: remove resolved entries in the resolving change, and delete any ledger file left empty.

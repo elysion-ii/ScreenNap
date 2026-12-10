@@ -20,6 +20,17 @@ public sealed class InstallerTests : IDisposable
     private const string FinishButton = "Finish";
     private const string CloseApplications = "Automatically close the applications";
     private const string LaunchOption = "Launch ScreenNap";
+    private const string StartMenuTask = "Create a Start Menu shortcut";
+    private const string DesktopTask = "Create a desktop shortcut";
+    private const string StartupTask = "Start with Windows";
+
+    // The uninstaller's choices for a running ScreenNap, as build/Setup_ScreenNap.iss words
+    // their first lines, and the buttons of its confirmation and completion messages
+    private const string CloseAndRetryChoice = "Close and retry";
+    private const string RetryChoice = "Retry";
+    private const string CancelChoice = "Cancel";
+    private const string YesButton = "Yes";
+    private const string OkButton = "OK";
     private static readonly TimeSpan s_installTimeout = TimeSpan.FromMinutes(2);
     private static readonly DateTime s_untouchedTime = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -34,7 +45,15 @@ public sealed class InstallerTests : IDisposable
         TestAssets.RequireNoRunningScreenNap();
         _scratch = TestAssets.CreateScratchDirectory();
         _installDirectory = Path.Combine(_scratch, "ScreenNap");
-        _userAppData = new SetAsideDirectory(ScreenNapAppData, Path.Combine(_scratch, "UserAppData"));
+        try
+        {
+            _userAppData = new SetAsideDirectory(ScreenNapAppData, Path.Combine(_scratch, "UserAppData"));
+        }
+        catch
+        {
+            TestAssets.DeleteScratchDirectory(_scratch);
+            throw;
+        }
     }
 
     private static string StartMenuShortcut => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), ShortcutName);
@@ -91,15 +110,16 @@ public sealed class InstallerTests : IDisposable
     [Trait("Requirement", "DIST-6")]
     [InlineData(false)]
     [InlineData(true)]
-    internal void Uninstall_LogsInTheDefaultLogDirectory_RemovesScreenNapsLogsAndTheEmptyDirectories(bool otherFilePresent)
+    internal async Task Uninstall_LogsInTheDefaultLogDirectory_RemovesScreenNapsLogsAndTheEmptyDirectories(bool otherFilePresent)
     {
         Install("startmenu");
         Directory.CreateDirectory(DefaultLogDirectory);
-        File.WriteAllText(Path.Combine(DefaultLogDirectory, "ScreenNap_20000101.log"), "old");
-        File.WriteAllText(Path.Combine(DefaultLogDirectory, "ScreenNap_20000102.log"), "newer");
-        string otherFile = Path.Combine(DefaultLogDirectory, "notes.txt");
+        await File.WriteAllTextAsync(Path.Combine(DefaultLogDirectory, "ScreenNap_20000101.log"), "old");
+        await File.WriteAllTextAsync(Path.Combine(DefaultLogDirectory, "ScreenNap_20000102.log"), "newer");
+        // A name a ScreenNap_*.log wildcard matches, but not one of ScreenNap's own (LOG-3)
+        string otherFile = Path.Combine(DefaultLogDirectory, "ScreenNap_backup.log");
         if (otherFilePresent)
-            File.WriteAllText(otherFile, "not ScreenNap's");
+            await File.WriteAllTextAsync(otherFile, "not ScreenNap's");
 
         Uninstall();
 
@@ -112,7 +132,7 @@ public sealed class InstallerTests : IDisposable
     [Fact]
     [Trait("Requirement", "DIST-7")]
     [Trait("Requirement", "LIFE-5")]
-    internal void SilentUninstall_ScreenNapRunning_ClosesItAndContinues()
+    internal async Task SilentUninstall_ScreenNapRunning_ClosesItAndContinues()
     {
         Install("startmenu");
         using ScreenNapApp app = ScreenNapApp.Start(InstalledExe);
@@ -121,7 +141,7 @@ public sealed class InstallerTests : IDisposable
 
         Assert.True(app.Process.WaitForExit(TimeSpan.FromSeconds(30)), "The uninstaller did not close ScreenNap");
         Assert.False(File.Exists(InstalledExe));
-        List<string> shutdown = [.. app.LogLines().SkipWhile(line => !line.EndsWith("Application exiting", StringComparison.Ordinal))];
+        List<string> shutdown = [.. (await app.LogLinesAsync()).SkipWhile(line => !line.EndsWith(LogEntries.ApplicationExiting, StringComparison.Ordinal))];
         Assert.NotEmpty(shutdown);
         Assert.DoesNotContain(shutdown, line => line.Contains("[WARN]", StringComparison.Ordinal) || line.Contains("[ERROR]", StringComparison.Ordinal));
     }
@@ -145,36 +165,101 @@ public sealed class InstallerTests : IDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "DIST-8")]
-    internal void InteractiveUpdate_ScreenNapRunning_OffersToCloseItAndDoesNotStartItAgain()
+    [Trait("Requirement", "DIST-7")]
+    [Trait("Requirement", "LIFE-5")]
+    internal async Task InteractiveUninstall_ScreenNapRunning_OffersThreeChoicesAndClosesItOnRequest()
     {
         Install("startmenu");
         using ScreenNapApp app = ScreenNapApp.Start(InstalledExe);
-        using SetupWizard wizard = SetupWizard.Start(TestAssets.Installer);
+        using InteractiveUninstall uninstall = InteractiveUninstall.Start(Uninstaller);
+
+        IReadOnlyList<string> choices = await uninstall.ButtonsOfDialogWithAsync(CloseAndRetryChoice);
+        Assert.Contains(RetryChoice, choices);
+        Assert.Contains(CancelChoice, choices);
+        Assert.False(app.Process.HasExited, "The uninstaller closed ScreenNap before the user chose to");
+
+        await uninstall.PressAsync(CloseAndRetryChoice);
+        Assert.True(app.Process.WaitForExit(TimeSpan.FromSeconds(30)), "The uninstaller did not close ScreenNap");
+        await uninstall.PressAsync(YesButton);
+        await uninstall.PressAsync(OkButton);
+        await uninstall.WaitForExitAsync();
+
+        Assert.False(File.Exists(InstalledExe));
+        List<string> shutdown = [.. (await app.LogLinesAsync()).SkipWhile(line => !line.EndsWith(LogEntries.ApplicationExiting, StringComparison.Ordinal))];
+        Assert.NotEmpty(shutdown);
+        Assert.DoesNotContain(shutdown, line => line.Contains("[WARN]", StringComparison.Ordinal) || line.Contains("[ERROR]", StringComparison.Ordinal));
+    }
+
+    // Retry checks again: while ScreenNap runs the choices return, and once the user has
+    // closed it the uninstall goes on
+    [Fact]
+    [Trait("Requirement", "DIST-7")]
+    internal async Task InteractiveUninstall_RetryAfterTheUserClosesScreenNap_Continues()
+    {
+        Install("startmenu");
+        using ScreenNapApp app = ScreenNapApp.Start(InstalledExe);
+        using InteractiveUninstall uninstall = InteractiveUninstall.Start(Uninstaller);
+
+        await uninstall.PressAsync(RetryChoice);
+        await uninstall.ButtonsOfDialogWithAsync(CloseAndRetryChoice);
+        Assert.False(app.Process.HasExited, "The uninstaller closed ScreenNap although the user chose to close it themselves");
+
+        app.Exit();
+        await uninstall.PressAsync(RetryChoice);
+        await uninstall.PressAsync(YesButton);
+        await uninstall.PressAsync(OkButton);
+        await uninstall.WaitForExitAsync();
+
+        Assert.False(File.Exists(InstalledExe));
+    }
+
+    [Fact]
+    [Trait("Requirement", "DIST-7")]
+    internal async Task InteractiveUninstall_Cancel_RemovesNothingAndLeavesScreenNapRunning()
+    {
+        Install("startmenu");
+        using ScreenNapApp app = ScreenNapApp.Start(InstalledExe);
+        using (InteractiveUninstall uninstall = InteractiveUninstall.Start(Uninstaller))
+        {
+            await uninstall.PressAsync(CancelChoice);
+            await uninstall.WaitForExitAsync();
+        }
+
+        Assert.False(app.Process.HasExited, "Cancelling the uninstall closed ScreenNap");
+        Assert.True(File.Exists(InstalledExe));
+        Assert.True(File.Exists(Uninstaller));
+        Assert.True(File.Exists(StartMenuShortcut));
+        app.Exit();
+    }
+
+    [Fact]
+    [Trait("Requirement", "DIST-8")]
+    internal async Task InteractiveUpdate_ScreenNapRunning_OffersToCloseItAndDoesNotStartItAgain()
+    {
+        Install("startmenu");
+        using ScreenNapApp app = ScreenNapApp.Start(InstalledExe);
+        using SetupWizard wizard = await SetupWizard.StartAsync(TestAssets.Installer);
 
         // License, tasks, ready, then the page that lists the applications to close
-        wizard.Select(AcceptLicense);
-        wizard.Press(NextButton);
-        wizard.Press(NextButton);
-        wizard.Press(InstallButton);
+        await wizard.SelectAsync(AcceptLicense);
+        await wizard.PressAsync(NextButton);
+        await wizard.PressAsync(NextButton);
+        await wizard.PressAsync(InstallButton);
 
-        Assert.True(wizard.IsSelected(CloseApplications), "The wizard does not offer to close ScreenNap by default");
-        Assert.Contains("ScreenNap", wizard.MemoText(), StringComparison.OrdinalIgnoreCase);
+        Assert.True(await wizard.IsSelectedAsync(CloseApplications), "The wizard does not offer to close ScreenNap by default");
+        Assert.Contains("ScreenNap", await wizard.MemoTextAsync(), StringComparison.OrdinalIgnoreCase);
         Assert.False(app.Process.HasExited, "ScreenNap closed before the user chose to close it");
 
-        wizard.Press(NextButton);
-        wizard.WaitForButton(FinishButton);
+        await wizard.PressAsync(NextButton);
+        await wizard.WaitForButtonAsync(FinishButton);
         Assert.True(app.Process.WaitForExit(TimeSpan.FromSeconds(30)), "The update did not close ScreenNap");
 
         // Leaves the launch offered after installation (DIST-4) unchosen
-        wizard.Uncheck(LaunchOption);
-        wizard.PressFinish(FinishButton);
+        await wizard.UncheckAsync(LaunchOption);
+        await wizard.PressFinishAsync(FinishButton);
         wizard.WaitForExit();
 
-        Process[] running = Process.GetProcessesByName("ScreenNap");
-        foreach (Process process in running)
-            process.Dispose();
-        Assert.Empty(running);
+        Assert.False(TestAssets.ScreenNapIsRunning(), "The update started ScreenNap again");
         Assert.True(File.Exists(InstalledExe));
     }
 
@@ -206,38 +291,60 @@ public sealed class InstallerTests : IDisposable
         RunInstaller("startmenu");
 
         Assert.True(app.Process.WaitForExit(TimeSpan.FromSeconds(30)), "The update did not close ScreenNap");
-        Process[] running = Process.GetProcessesByName("ScreenNap");
-        foreach (Process process in running)
-            process.Dispose();
-        Assert.Empty(running);
+        Assert.False(TestAssets.ScreenNapIsRunning(), "The update started ScreenNap again");
         Assert.True(File.Exists(InstalledExe));
     }
 
+    // A first installation through the wizard: its English captions are what the steps find
+    // (DIST-5), the tasks start at their defaults (DIST-3), and the launch is offered (DIST-4)
     [Fact]
+    [Trait("Requirement", "DIST-3")]
     [Trait("Requirement", "DIST-4")]
     [Trait("Requirement", "DIST-5")]
-    internal void InstallerScript_Wizard_OffersALaunchAndShowsOnlyEnglish()
+    internal async Task InteractiveInstall_FirstInstallation_OffersTheDefaultTasksAndALaunchInEnglish()
     {
-        string[] script = File.ReadAllLines(TestAssets.InstallerScript);
+        RequireNotInstalled();
+        RequireFile(TestAssets.Installer, "Run build/Build.ps1 and build/Installer.ps1 before the installer end-to-end tests.");
+        using SetupWizard wizard = await SetupWizard.StartAsync(TestAssets.Installer, $"/DIR=\"{_installDirectory}\"");
 
-        string[] languages = Section(script, "Languages");
-        Assert.Single(languages);
-        Assert.StartsWith("Name: \"english\"", languages[0], StringComparison.Ordinal);
-        Assert.Contains(Section(script, "Run"), line => line.Contains("postinstall", StringComparison.Ordinal));
+        // License, destination, then the tasks
+        await wizard.SelectAsync(AcceptLicense);
+        await wizard.PressAsync(NextButton);
+        await wizard.PressAsync(NextButton);
+
+        Assert.True(await wizard.IsCheckedAsync(StartMenuTask), "The Start Menu shortcut is not selected by default");
+        Assert.False(await wizard.IsCheckedAsync(DesktopTask), "The desktop shortcut is selected by default");
+        Assert.False(await wizard.IsCheckedAsync(StartupTask), "Starting with Windows is selected by default");
+
+        await wizard.PressAsync(NextButton);
+        await wizard.PressAsync(InstallButton);
+        await wizard.WaitForButtonAsync(FinishButton);
+        Assert.True(await wizard.IsCheckedAsync(LaunchOption), "The wizard does not offer to launch ScreenNap");
+
+        await wizard.UncheckAsync(LaunchOption);
+        await wizard.PressFinishAsync(FinishButton);
+        wizard.WaitForExit();
+
+        Assert.True(File.Exists(InstalledExe));
+        Assert.True(File.Exists(StartMenuShortcut));
+        Assert.False(File.Exists(DesktopShortcut));
+        Assert.Null(RunEntry());
+        Assert.False(TestAssets.ScreenNapIsRunning(), "ScreenNap started although its launch was cleared");
     }
 
     // Arm64 Windows is not available to the test run, so the script's setting is what can be checked
     [Fact]
     [Trait("Requirement", "DIST-2")]
     [Trait("Requirement", "NFR-1")]
-    internal void InstallerScript_Architecture_AllowsOnlyX64Windows()
+    internal async Task InstallerScript_Architecture_AllowsOnlyX64Windows()
     {
-        string[] setup = Section(File.ReadAllLines(TestAssets.InstallerScript), "Setup");
+        string[] setup = Section(await File.ReadAllLinesAsync(TestAssets.InstallerScript), "Setup");
 
         Assert.Contains("ArchitecturesAllowed=x64os", setup);
         Assert.Contains("ArchitecturesInstallIn64BitMode=x64os", setup);
     }
 
+    // Each step runs even when an earlier one fails, so a failed test leaves nothing behind
     public void Dispose()
     {
         try
@@ -247,9 +354,15 @@ public sealed class InstallerTests : IDisposable
         }
         finally
         {
-            _userAppData.Dispose();
+            try
+            {
+                _userAppData.Dispose();
+            }
+            finally
+            {
+                TestAssets.DeleteScratchDirectory(_scratch);
+            }
         }
-        TestAssets.DeleteScratchDirectory(_scratch);
     }
 
     // The user's own folder moves aside for the test and returns afterwards, so the user's logs
@@ -280,7 +393,7 @@ public sealed class InstallerTests : IDisposable
     {
         using RegistryKey? installed = Registry.CurrentUser.OpenSubKey(UninstallKey);
         if (installed is not null || RunEntry() is not null || File.Exists(StartMenuShortcut) || File.Exists(DesktopShortcut))
-            throw new InvalidOperationException("ScreenNap is installed for this user. Run the installer end-to-end tests where ScreenNap is not installed (docs/adr/0003-end-to-end-tests-drive-the-built-application.md).");
+            throw new InvalidOperationException("ScreenNap is installed for this user. Run the installer end-to-end tests where ScreenNap is not installed (docs/adr/0007-end-to-end-tests-drive-the-built-application.md).");
     }
 
     private static void RequireFile(string path, string remedy)

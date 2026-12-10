@@ -1,0 +1,215 @@
+using System.Diagnostics;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.UIA3;
+
+namespace ScreenNap.E2ETests.Infrastructure;
+
+// Drives the interactive uninstaller through UI Automation. The uninstaller runs from a copy
+// of itself that it starts in the temporary folder, so its dialogs are found among the
+// windows of processes started since it was launched, by the buttons they offer.
+internal sealed class InteractiveUninstall : IDisposable
+{
+    private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(30);
+    // Process start times are read from another clock than the test's; a dialog's process
+    // may appear to start this much before the launch
+    private static readonly TimeSpan s_startTimeTolerance = TimeSpan.FromSeconds(1);
+
+    private readonly Process _uninstaller;
+    private readonly DateTime _launchedAt;
+    private readonly UIA3Automation _automation;
+    // Every process whose dialog this run found, so Dispose can stop what a failed test leaves
+    private readonly HashSet<int> _dialogProcessIds = [];
+
+    private InteractiveUninstall(Process uninstaller, DateTime launchedAt, UIA3Automation automation)
+    {
+        _uninstaller = uninstaller;
+        _launchedAt = launchedAt;
+        _automation = automation;
+    }
+
+    // Starts the uninstaller without switches, so it asks the user what to do
+    internal static InteractiveUninstall Start(string uninstaller)
+    {
+        DateTime launchedAt = DateTime.Now;
+        Process process = Process.Start(new ProcessStartInfo(uninstaller) { UseShellExecute = false })
+            ?? throw new InvalidOperationException($"{uninstaller} did not start");
+        try
+        {
+            return new InteractiveUninstall(process, launchedAt, new UIA3Automation());
+        }
+        catch
+        {
+            try
+            {
+                StopProcess(process.Id);
+            }
+            finally
+            {
+                process.Dispose();
+            }
+            throw;
+        }
+    }
+
+    // The first line of every button of the dialog that offers the button named
+    internal async Task<IReadOnlyList<string>> ButtonsOfDialogWithAsync(string button, CancellationToken cancellationToken = default)
+    {
+        (Window dialog, _) = await DialogWithAsync(button, cancellationToken);
+        return [.. Buttons(dialog).Select(element => FirstLine(Readable(() => element.Name)))];
+    }
+
+    // Presses the button of the dialog that offers it, and waits until that dialog is gone, so
+    // the next step acts on the dialog that follows
+    internal async Task PressAsync(string button, CancellationToken cancellationToken = default)
+    {
+        (Window dialog, AutomationElement target) = await DialogWithAsync(button, cancellationToken);
+        IntPtr handle = dialog.Properties.NativeWindowHandle.ValueOrDefault;
+        target.AsButton().Invoke();
+        await Wait.UntilAsync(
+            _ => Task.FromResult(!DialogWindows().Any(window => window.Properties.NativeWindowHandle.ValueOrDefault == handle)),
+            s_timeout,
+            $"the dialog closes after \"{button}\"",
+            cancellationToken);
+    }
+
+    // Waits until the uninstaller and every process whose dialog it showed have ended
+    internal Task WaitForExitAsync(CancellationToken cancellationToken = default)
+        => Wait.UntilAsync(
+            _ => Task.FromResult(_uninstaller.HasExited && _dialogProcessIds.All(HasExited)),
+            s_timeout,
+            "the uninstaller ends",
+            cancellationToken);
+
+    public void Dispose()
+    {
+        try
+        {
+            foreach (int processId in _dialogProcessIds.Append(_uninstaller.Id))
+                StopProcess(processId);
+        }
+        finally
+        {
+            _uninstaller.Dispose();
+            _automation.Dispose();
+        }
+    }
+
+    private async Task<(Window Dialog, AutomationElement Button)> DialogWithAsync(string button, CancellationToken cancellationToken)
+    {
+        (Window Dialog, AutomationElement Button)? found = null;
+        await Wait.UntilAsync(
+            _ =>
+            {
+                found = DialogWindows()
+                    .Select(window => (Window: window, Button: Buttons(window).FirstOrDefault(element => FirstLine(Readable(() => element.Name)) == button)))
+                    .Where(candidate => candidate.Button is not null)
+                    .Select(candidate => ((Window, AutomationElement)?)(candidate.Window, candidate.Button!))
+                    .FirstOrDefault();
+                return Task.FromResult(found is not null);
+            },
+            s_timeout,
+            $"the uninstaller shows a dialog offering \"{button}\"",
+            cancellationToken);
+        _ = _dialogProcessIds.Add(found!.Value.Dialog.Properties.ProcessId.ValueOrDefault);
+        return found.Value;
+    }
+
+    // The top-level windows of the processes started since the launch
+    private List<Window> DialogWindows()
+    {
+        HashSet<int> started = StartedProcessIds();
+        try
+        {
+            return [.. _automation.GetDesktop()
+                .FindAllChildren(cf => cf.ByControlType(ControlType.Window))
+                .Where(window => started.Contains(Readable(() => window.Properties.ProcessId.ValueOrDefault)))
+                .Select(window => window.AsWindow())];
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // A window closed while the desktop was being read
+            return [];
+        }
+    }
+
+    private HashSet<int> StartedProcessIds()
+    {
+        Process[] processes = Process.GetProcesses();
+        var started = new HashSet<int>();
+        try
+        {
+            foreach (Process process in processes)
+            {
+                // A process another account owns hides its start time; the uninstaller runs as the test does
+                if (Readable(() => process.StartTime) is { } startTime && startTime >= _launchedAt - s_startTimeTolerance)
+                    _ = started.Add(process.Id);
+            }
+        }
+        finally
+        {
+            foreach (Process process in processes)
+                process.Dispose();
+        }
+        return started;
+    }
+
+    private static List<AutomationElement> Buttons(Window window)
+    {
+        try
+        {
+            return [.. window.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))];
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // The dialog closed while it was being read
+            return [];
+        }
+    }
+
+    // A command link's name carries its note on the lines after its caption
+    private static string FirstLine(string? name) => (name ?? string.Empty).Split('\n')[0].Replace("&", string.Empty, StringComparison.Ordinal).Trim();
+
+    private static bool HasExited(int processId)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            return process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return true;
+        }
+    }
+
+    private static void StopProcess(int processId)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                _ = process.WaitForExit(s_timeout);
+            }
+        }
+        catch (ArgumentException)
+        {
+            // A process that already ended
+        }
+    }
+
+    // A value a process or control that went away while it was being read no longer has
+    private static T? Readable<T>(Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return default;
+        }
+    }
+}

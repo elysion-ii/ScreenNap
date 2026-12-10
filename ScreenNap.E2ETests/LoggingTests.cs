@@ -20,52 +20,57 @@ public sealed partial class LoggingTests
     [Trait("Requirement", "LOG-5")]
     [Trait("Requirement", "LOG-6")]
     [Trait("Requirement", "LOG-10")]
-    internal void Start_LogDirectorySet_WritesFormattedEntriesThere()
+    internal async Task Start_LogDirectorySet_WritesFormattedEntriesThere()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
-        app.WaitForLog($"Application started (v{TestAssets.Version})");
+        await app.WaitForLogAsync($"Application started (v{TestAssets.Version})");
 
         // The date and the offset come from a clock and a time zone this test does not set;
         // LoggerTests checks their values
         string[] logFiles = Directory.GetFiles(app.LogDirectory, "ScreenNap_*.log");
         Assert.NotEmpty(logFiles);
         Assert.All(logFiles, file => Assert.Matches(LogFileName(), Path.GetFileName(file)));
-        Assert.All(app.LogLines(), line => Assert.Matches(LogLine(), line));
-        Assert.All(logFiles, file =>
+        Assert.All(await app.LogLinesAsync(), line => Assert.Matches(LogLine(), line));
+        foreach (string file in logFiles)
         {
-            byte[] bytes = ReadShared(file);
+            byte[] bytes = await ReadSharedAsync(file);
             Assert.False(bytes is [0xEF, 0xBB, 0xBF, ..], $"{Path.GetFileName(file)} starts with a byte order mark");
             string text = new System.Text.UTF8Encoding(false, true).GetString(bytes);
             Assert.EndsWith("\r\n", text, StringComparison.Ordinal);
             Assert.Equal(text.Split("\r\n").Length - 1, text.Split('\n').Length - 1);
-        });
+        }
     }
 
-    private static byte[] ReadShared(string path)
+    // Read while ScreenNap may still be writing the file
+    private static async Task<byte[]> ReadSharedAsync(string path, CancellationToken cancellationToken = default)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
         using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
+        await stream.CopyToAsync(buffer, cancellationToken);
         return buffer.ToArray();
     }
 
     [Fact]
     [Trait("Requirement", "LOG-7")]
-    internal void Start_ExpiredLogsPresent_DeletesOnlyTheExpiredLogs()
+    [Trait("Requirement", "LOG-3")]
+    internal async Task Start_ExpiredLogsPresent_DeletesOnlyTheExpiredLogs()
     {
         string logDirectory = TestAssets.CreateScratchDirectory();
         try
         {
             // Last-write times far from any date the test runs on keep the outcome off the clock
-            string expired = WriteFile(logDirectory, "ScreenNap_20200101.log", s_longAgo);
-            string retained = WriteFile(logDirectory, "ScreenNap_20200102.log", s_farFuture);
-            string foreign = WriteFile(logDirectory, "Other_20200101.log", s_longAgo);
+            string expired = await WriteFileAsync(logDirectory, "ScreenNap_20200101.log", s_longAgo);
+            string retained = await WriteFileAsync(logDirectory, "ScreenNap_20200102.log", s_farFuture);
+            string foreign = await WriteFileAsync(logDirectory, "Other_20200101.log", s_longAgo);
+            // A name the retention's file pattern matches, but not one of ScreenNap's own (LOG-3)
+            string notOwn = await WriteFileAsync(logDirectory, "ScreenNap_backup.log", s_longAgo);
 
             using ScreenNapApp app = ScreenNapApp.Start(logDirectory: logDirectory);
 
             Assert.False(File.Exists(expired));
             Assert.True(File.Exists(retained));
             Assert.True(File.Exists(foreign));
+            Assert.True(File.Exists(notOwn));
         }
         finally
         {
@@ -91,7 +96,7 @@ public sealed partial class LoggingTests
 
                 Assert.False(app.Process.HasExited);
                 Assert.Empty(Directory.GetFiles(logDirectory));
-                Assert.Empty(Desktop.VisibleTopLevelWindows(app.Process.Id, "#32770"));
+                Assert.Empty(app.MessageBoxes());
             }
             finally
             {
@@ -123,10 +128,10 @@ public sealed partial class LoggingTests
         info.SetAccessControl(security);
     }
 
-    private static string WriteFile(string directory, string name, DateTime lastWrite)
+    private static async Task<string> WriteFileAsync(string directory, string name, DateTime lastWrite, CancellationToken cancellationToken = default)
     {
         string path = Path.Combine(directory, name);
-        File.WriteAllText(path, "old entry");
+        await File.WriteAllTextAsync(path, "old entry", cancellationToken);
         File.SetLastWriteTime(path, lastWrite);
         return path;
     }

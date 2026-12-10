@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using ScreenNap.E2ETests.Infrastructure;
 using Xunit;
 
@@ -28,51 +27,43 @@ public sealed class HotkeyTests
 
     [Fact]
     [Trait("Requirement", "HK-2")]
-    internal void NumberHotkey_NoSuchMonitor_DoesNothing()
+    internal async Task NumberHotkey_NoSuchMonitor_DoesNothing()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         int missingDigit = app.Monitors().Count + 1;
         Assert.True(missingDigit <= MaximumMonitorDigit, "Every monitor hotkey has a monitor; no digit is left to press");
-        int enumerationsBefore = app.LogLines().Count(line => line.Contains("Monitors enumerated", StringComparison.Ordinal));
+        int enumerationsBefore = await EnumerationsAsync(app);
 
         Keyboard.PressHotkey(missingDigit);
 
-        Wait.Until(
-            () => app.LogLines().Count(line => line.Contains("Monitors enumerated", StringComparison.Ordinal)) > enumerationsBefore,
+        await Wait.UntilAsync(
+            async token => await EnumerationsAsync(app, token) > enumerationsBefore,
             TimeSpan.FromSeconds(10),
             "ScreenNap handles the hotkey");
+        // The enumeration is logged before the hotkey's decision; the menu opens only after it
+        app.OpenMenu();
         Assert.Empty(app.BlackoutWindows());
     }
 
     [Fact]
     [Trait("Requirement", "HK-4")]
-    [Trait("Requirement", "ERR-7")]
     [Trait("Requirement", "ERR-9")]
-    internal void Start_OneHotkeyHeldElsewhere_RegistersAndServesTheOthers()
+    internal async Task Start_OneHotkeyHeldElsewhere_RegistersAndServesTheOthers()
     {
-        const int HeldId = 0xB001;
-        if (!Win32.RegisterHotKey(IntPtr.Zero, HeldId, Keyboard.HotkeyModifiers, Win32.VK_0 + MaximumMonitorDigit))
-            throw new InvalidOperationException($"The test could not hold Ctrl+Shift+Alt+9 (Win32 error: {Marshal.GetLastWin32Error()})");
-        bool released;
-        try
+        using Keyboard.TakenHotkey taken = Keyboard.TakeHotkey(MaximumMonitorDigit, 0xB001);
+        using (ScreenNapApp app = ScreenNapApp.Start())
         {
-            using ScreenNapApp app = ScreenNapApp.Start();
-
-            app.WaitForLog("Failed to register hotkey Ctrl+Shift+Alt+9");
+            await app.WaitForLogAsync(LogEntries.HotkeyNotRegistered(MaximumMonitorDigit));
             Keyboard.PressHotkey(1);
             app.WaitForBlackoutCovering(app.Monitors()[0]);
         }
-        finally
-        {
-            released = Win32.UnregisterHotKey(IntPtr.Zero, HeldId);
-        }
 
-        Assert.True(released, "The test could not release Ctrl+Shift+Alt+9");
+        Assert.True(taken.Release(), "The test could not release Ctrl+Shift+Alt+9");
     }
 
     [Fact]
     [Trait("Requirement", "HK-5")]
-    internal void Hotkeys_SecondDigitPressedWithTheFirst_OnlyTheFirstActs()
+    internal async Task Hotkeys_SecondDigitPressedWithTheFirst_OnlyTheFirstActs()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         RECT first = app.Monitors()[0];
@@ -82,7 +73,7 @@ public sealed class HotkeyTests
         {
             app.WaitForBlackoutCovering(first);
             Keyboard.TapDigit(0);
-            app.WaitForLog("ignored while another digit is held");
+            await app.WaitForLogAsync("ignored while another digit is held");
         }
 
         Assert.Empty(app.Overlays());
@@ -90,29 +81,21 @@ public sealed class HotkeyTests
 
     [Fact]
     [Trait("Requirement", "RUN-2")]
-    internal void Start_HotkeyReleasedAfterStartup_StaysUnavailable()
+    internal async Task Start_HotkeyReleasedAfterStartup_StaysUnavailable()
     {
-        const int HeldId = 0xB002;
-        if (!Win32.RegisterHotKey(IntPtr.Zero, HeldId, Keyboard.HotkeyModifiers, Win32.VK_0 + MaximumMonitorDigit))
-            throw new InvalidOperationException($"The test could not hold Ctrl+Shift+Alt+9 (Win32 error: {Marshal.GetLastWin32Error()})");
-        bool released = false;
-        try
-        {
-            using ScreenNapApp app = ScreenNapApp.Start();
-            app.WaitForLog("Failed to register hotkey Ctrl+Shift+Alt+9");
-            released = Win32.UnregisterHotKey(IntPtr.Zero, HeldId);
-            Assert.True(released, "The test could not release Ctrl+Shift+Alt+9");
+        using Keyboard.TakenHotkey taken = Keyboard.TakeHotkey(MaximumMonitorDigit, 0xB002);
+        using ScreenNapApp app = ScreenNapApp.Start();
+        await app.WaitForLogAsync(LogEntries.HotkeyNotRegistered(MaximumMonitorDigit));
+        Assert.True(taken.Release(), "The test could not release Ctrl+Shift+Alt+9");
 
-            // A settled display change shows ScreenNap has handled events since the release
-            app.Post(Win32.WM_DISPLAYCHANGE, 0, 0);
-            app.WaitForLog("Display configuration changed (debounced)");
+        // ScreenNap has handled events since the release once the menu opens after a display change
+        app.Post(Win32.WM_DISPLAYCHANGE, 0, 0);
+        await app.WaitForLogAsync(LogEntries.DisplayChangeDebounced);
+        app.OpenMenu();
 
-            Assert.False(Keyboard.HotkeyIsHeldElsewhere(MaximumMonitorDigit), "ScreenNap registered Ctrl+Shift+Alt+9 after startup");
-        }
-        finally
-        {
-            if (!released)
-                _ = Win32.UnregisterHotKey(IntPtr.Zero, HeldId);
-        }
+        Assert.False(Keyboard.HotkeyIsHeldElsewhere(MaximumMonitorDigit), "ScreenNap registered Ctrl+Shift+Alt+9 after startup");
     }
+
+    private static async Task<int> EnumerationsAsync(ScreenNapApp app, CancellationToken cancellationToken = default)
+        => (await app.LogLinesAsync(cancellationToken)).Count(line => line.Contains(LogEntries.MonitorsEnumerated, StringComparison.Ordinal));
 }

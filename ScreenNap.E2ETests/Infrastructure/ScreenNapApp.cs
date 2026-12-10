@@ -8,9 +8,9 @@ internal sealed class ScreenNapApp : IDisposable
     internal const uint ExitCommand = 9999;
     internal const uint ReleaseAllCommand = 2000;
     internal const uint MonitorCommandBase = 1000;
-    internal const string BlackoutClass = "ScreenNap_Blackout";
-    internal const string OverlayClass = "ScreenNap_Identify";
 
+    private const string BlackoutClass = "ScreenNap_Blackout";
+    private const string OverlayClass = "ScreenNap_Identify";
     private const string MessageWindowClass = "ScreenNap_MessageWindow";
     private const string MenuWindowClass = "#32768";
     private const string DialogClass = "#32770";
@@ -33,15 +33,23 @@ internal sealed class ScreenNapApp : IDisposable
     internal string LogDirectory { get; }
     internal IntPtr MessageWindow { get; private set; }
 
-    internal static ScreenNapApp Start(string? executable = null, string? logDirectory = null)
+    // Starts ScreenNap with its own log directory and waits until it runs in the tray
+    internal static ScreenNapApp Start(string? executable = null, string? logDirectory = null, string arguments = "")
     {
         bool ownsLogDirectory = logDirectory is null;
         string directory = logDirectory ?? TestAssets.CreateScratchDirectory();
-        var startInfo = new ProcessStartInfo(executable ?? TestAssets.ScreenNapExe) { UseShellExecute = false };
-        startInfo.Environment["SCREENNAP_LOG_DIR"] = directory;
+        Process process;
+        try
+        {
+            process = Launch(directory, executable, arguments);
+        }
+        catch
+        {
+            if (ownsLogDirectory)
+                TestAssets.DeleteScratchDirectory(directory);
+            throw;
+        }
 
-        Process process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("ScreenNap did not start");
         var app = new ScreenNapApp(process, directory, ownsLogDirectory);
         try
         {
@@ -59,11 +67,14 @@ internal sealed class ScreenNapApp : IDisposable
         }
     }
 
-    internal Process StartSecondInstance()
+    internal Process StartSecondInstance() => Launch(LogDirectory);
+
+    // Starts a ScreenNap process that logs into the directory, without waiting for anything
+    internal static Process Launch(string logDirectory, string? executable = null, string arguments = "")
     {
-        var startInfo = new ProcessStartInfo(TestAssets.ScreenNapExe) { UseShellExecute = false };
-        startInfo.Environment["SCREENNAP_LOG_DIR"] = LogDirectory;
-        return Process.Start(startInfo) ?? throw new InvalidOperationException("The second ScreenNap did not start");
+        var startInfo = new ProcessStartInfo(executable ?? TestAssets.ScreenNapExe, arguments) { UseShellExecute = false };
+        startInfo.Environment["SCREENNAP_LOG_DIR"] = logDirectory;
+        return Process.Start(startInfo) ?? throw new InvalidOperationException("ScreenNap did not start");
     }
 
     internal T Measure<T>(Func<T> measurement) => Desktop.MeasuredAs(MessageWindow, measurement);
@@ -149,7 +160,9 @@ internal sealed class ScreenNapApp : IDisposable
     }
 
     // The thread that owns ScreenNap's windows, which runs its message loop
-    internal uint UiThreadId => Win32.GetWindowThreadProcessId(MessageWindow, out _);
+    private uint UiThreadId => Win32.GetWindowThreadProcessId(MessageWindow, out _) is uint id and not 0
+        ? id
+        : throw new InvalidOperationException($"GetWindowThreadProcessId failed for ScreenNap's message window (Win32 error: {Marshal.GetLastWin32Error()})");
 
     internal ThreadSuspension SuspendUiThread() => ThreadSuspension.Suspend(UiThreadId);
 
@@ -192,6 +205,8 @@ internal sealed class ScreenNapApp : IDisposable
 
     internal IReadOnlyList<IntPtr> Overlays() => Desktop.VisibleTopLevelWindows(Process.Id, OverlayClass);
 
+    internal IReadOnlyList<IntPtr> MessageBoxes() => Desktop.VisibleTopLevelWindows(Process.Id, DialogClass);
+
     internal IntPtr WaitForBlackoutCovering(RECT monitor)
         => Wait.ForWindow(
             () => BlackoutWindows().FirstOrDefault(window => SameRect(Measure(() => Desktop.Bounds(window)), monitor)),
@@ -208,36 +223,52 @@ internal sealed class ScreenNapApp : IDisposable
             throw new TimeoutException("ScreenNap did not exit after the Exit command");
     }
 
-    internal IReadOnlyList<string> LogLines()
+    internal Task<IReadOnlyList<string>> LogLinesAsync(CancellationToken cancellationToken = default)
+        => ReadLogAsync(LogDirectory, cancellationToken);
+
+    // Every line of ScreenNap's log files in the directory, oldest file first, read while
+    // ScreenNap may still be writing them
+    internal static async Task<IReadOnlyList<string>> ReadLogAsync(string logDirectory, CancellationToken cancellationToken = default)
     {
         var lines = new List<string>();
-        foreach (string file in Directory.GetFiles(LogDirectory, "ScreenNap_*.log").Order(StringComparer.Ordinal))
+        foreach (string file in Directory.GetFiles(logDirectory, "ScreenNap_*.log").Order(StringComparer.Ordinal))
         {
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
             using var reader = new StreamReader(stream);
-            while (reader.ReadLine() is string line)
+            while (await reader.ReadLineAsync(cancellationToken) is string line)
                 lines.Add(line);
         }
         return lines;
     }
 
-    internal void WaitForLog(string fragment)
-        => Wait.Until(() => LogLines().Any(line => line.Contains(fragment, StringComparison.Ordinal)), s_timeout, $"the log contains \"{fragment}\"");
+    internal Task WaitForLogAsync(string fragment, CancellationToken cancellationToken = default)
+        => Wait.UntilAsync(
+            async token => (await LogLinesAsync(token)).Any(line => line.Contains(fragment, StringComparison.Ordinal)),
+            s_timeout,
+            $"the log contains \"{fragment}\"",
+            cancellationToken);
 
     internal static bool SameRect(RECT a, RECT b)
         => a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
 
+    // The process handle and the log directory are released even when ScreenNap does not stop
     public void Dispose()
     {
-        if (!Process.HasExited)
+        try
         {
-            Process.Kill(entireProcessTree: true);
-            if (!Process.WaitForExit(s_timeout))
-                throw new TimeoutException($"ScreenNap (process {Process.Id}) did not stop; stop it before the next run");
+            if (!Process.HasExited)
+            {
+                Process.Kill(entireProcessTree: true);
+                if (!Process.WaitForExit(s_timeout))
+                    throw new TimeoutException($"ScreenNap (process {Process.Id}) did not stop; stop it before the next run");
+            }
         }
-        Process.Dispose();
-        if (_ownsLogDirectory)
-            TestAssets.DeleteScratchDirectory(LogDirectory);
+        finally
+        {
+            Process.Dispose();
+            if (_ownsLogDirectory)
+                TestAssets.DeleteScratchDirectory(LogDirectory);
+        }
     }
 
     private static List<MenuEntry> ReadMenu(IntPtr menu)
@@ -250,10 +281,16 @@ internal sealed class ScreenNapApp : IDisposable
         for (int position = 0; position < count; position++)
         {
             uint state = Win32.GetMenuState(menu, (uint)position, Win32.MF_BYPOSITION);
+            if (state == Win32.MENU_CALL_FAILED)
+                throw new InvalidOperationException($"GetMenuState failed for the item at {position}");
+            uint id = Win32.GetMenuItemID(menu, position);
+            if (id == Win32.MENU_CALL_FAILED)
+                throw new InvalidOperationException($"GetMenuItemID failed for the item at {position}");
+            bool isSeparator = (state & Win32.MF_SEPARATOR) != 0;
             entries.Add(new MenuEntry(
-                Win32.GetMenuItemID(menu, position),
-                MenuText(menu, position),
-                (state & Win32.MF_SEPARATOR) != 0,
+                id,
+                isSeparator ? string.Empty : MenuText(menu, position),
+                isSeparator,
                 (state & Win32.MF_CHECKED) != 0,
                 (state & (Win32.MF_GRAYED | Win32.MF_DISABLED)) != 0));
         }
@@ -264,6 +301,9 @@ internal sealed class ScreenNapApp : IDisposable
     {
         char* buffer = stackalloc char[MenuTextCapacity];
         int length = Win32.GetMenuStringW(menu, (uint)position, buffer, MenuTextCapacity, Win32.MF_BYPOSITION);
+        // Every item ScreenNap adds other than a separator has text, so no text is a failure
+        if (length == 0)
+            throw new InvalidOperationException($"GetMenuStringW failed for the item at {position}");
         return new string(buffer, 0, length);
     }
 }

@@ -10,6 +10,16 @@ public sealed class IdentifyTests
     private const int BaseOverlayHeight = 150;
     private const uint DefaultDpi = 96;
     private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(10);
+    // When the overlays close themselves (specification IDN-3)
+    private static readonly TimeSpan s_closingDelay = TimeSpan.FromSeconds(3);
+    // The blackout's topmost restoration (specification WIN-3); watching for two of them shows
+    // the overlay stays above the blackout, and both fall before the overlays close
+    private static readonly TimeSpan s_blackoutTopmostInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_watchedFor = (2 * s_blackoutTopmostInterval) + TimeSpan.FromMilliseconds(200);
+    // How often the window at the overlay's center is read
+    private static readonly TimeSpan s_sampleInterval = TimeSpan.FromMilliseconds(10);
+    // A state that lasts no longer than one screen refresh is never seen
+    private static readonly TimeSpan s_screenRefresh = TimeSpan.FromMilliseconds(50);
 
     public IdentifyTests() => TestAssets.RequireNoRunningScreenNap();
 
@@ -18,9 +28,6 @@ public sealed class IdentifyTests
     [Trait("Requirement", "IDN-1")]
     [Trait("Requirement", "IDN-2")]
     [Trait("Requirement", "IDN-3")]
-    [Trait("Requirement", "IDN-5")]
-    [Trait("Requirement", "ERR-8")]
-    [Trait("Requirement", "ERR-10")]
     [Trait("Requirement", "NFR-3")]
     internal void IdentifyHotkey_NoOverlay_ShowsACenteredOverlayOnEachMonitorThenClosesThem()
     {
@@ -28,9 +35,10 @@ public sealed class IdentifyTests
         IReadOnlyList<RECT> monitors = app.Monitors();
         IntPtr foregroundBefore = Win32.GetForegroundWindow();
 
+        // The closing timer starts after the press, so the overlays close no sooner than this measures
+        Stopwatch sincePress = Stopwatch.StartNew();
         Keyboard.PressHotkey(0);
         Wait.Until(() => app.Overlays().Count == monitors.Count, s_timeout, "an overlay shows on every monitor");
-        Stopwatch shown = Stopwatch.StartNew();
 
         IReadOnlyList<RECT> overlays = app.Overlays().Select(window => app.Measure(() => Desktop.Bounds(window))).ToList();
         foreach (RECT monitor in monitors)
@@ -54,7 +62,7 @@ public sealed class IdentifyTests
         Assert.Equal(foregroundBefore, Win32.GetForegroundWindow());
 
         Wait.Until(() => app.Overlays().Count == 0, s_timeout, "the overlays close by themselves");
-        Assert.True(shown.Elapsed >= TimeSpan.FromSeconds(2), $"The overlays closed after {shown.Elapsed.TotalSeconds:0.0}s, well before about three seconds");
+        Assert.True(sincePress.Elapsed >= s_closingDelay, $"The overlays closed {sincePress.Elapsed.TotalSeconds:0.0}s after the press, before {s_closingDelay.TotalSeconds:0}s");
     }
 
     private static int Scaled(int value, uint dpi) => (int)(((long)value * dpi + DefaultDpi / 2) / DefaultDpi);
@@ -74,8 +82,6 @@ public sealed class IdentifyTests
         Assert.True(pressed.Elapsed < TimeSpan.FromSeconds(2), $"The overlays closed only after {pressed.Elapsed.TotalSeconds:0.0}s");
     }
 
-    // Long enough to span a blackout's one-second topmost reassertion twice, short of the
-    // overlays' automatic close after about three seconds
     [Fact]
     [Trait("Requirement", "IDN-7")]
     internal void IdentifyHotkey_OverABlackout_KeepsTheOverlayAboveIt()
@@ -93,15 +99,11 @@ public sealed class IdentifyTests
         int y = bounds.Top + (bounds.Height / 2);
 
         Stopwatch watched = Stopwatch.StartNew();
-        while (watched.Elapsed < TimeSpan.FromSeconds(2.2))
+        while (watched.Elapsed < s_watchedFor)
         {
-            // A state that lasts no longer than one screen refresh is never seen
             if (app.Measure(() => Desktop.WindowAt(x, y)) != overlay)
-            {
-                Thread.Sleep(20);
-                Assert.Equal(overlay, app.Measure(() => Desktop.WindowAt(x, y)));
-            }
-            Thread.Sleep(10);
+                Wait.Until(() => app.Measure(() => Desktop.WindowAt(x, y)) == overlay, s_screenRefresh, "the overlay is back above the blackout within one screen refresh");
+            Thread.Sleep(s_sampleInterval);
         }
         Assert.Equal([blackout], app.BlackoutWindows());
         Assert.Contains(overlay, app.Overlays());

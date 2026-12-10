@@ -19,10 +19,9 @@ public sealed class MenuTests
     [Trait("Requirement", "MENU-8")]
     [Trait("Requirement", "MON-1")]
     [Trait("Requirement", "MON-2")]
-    [Trait("Requirement", "MON-5")]
     [Trait("Requirement", "VER-1")]
     [Trait("Requirement", "VER-4")]
-    internal void Open_NoBlackout_ListsTheVersionEveryMonitorAndExit()
+    internal async Task Open_NoBlackout_ListsTheVersionEveryMonitorAndExit()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         IReadOnlyList<RECT> monitors = app.Monitors();
@@ -43,13 +42,25 @@ public sealed class MenuTests
         Assert.True(entries[^2].IsSeparator);
         Assert.Equal(ScreenNapApp.ExitCommand, entries[^1].Id);
         Assert.DoesNotContain(entries, entry => entry.Id == ScreenNapApp.ReleaseAllCommand);
-        app.WaitForLog("Monitors enumerated");
+        await app.WaitForLogAsync(LogEntries.MonitorsEnumerated);
+    }
+
+    // A command-line option changes nothing: ScreenNap runs in the tray as it does without one
+    [Fact]
+    [Trait("Requirement", "VER-4")]
+    internal void Start_WithACommandLineOption_IgnoresItAndRunsInTheTray()
+    {
+        using ScreenNapApp app = ScreenNapApp.Start(arguments: "--version");
+
+        Assert.True(app.TrayIconExists());
+        Assert.Empty(Desktop.VisibleTopLevelWindows(app.Process.Id));
+        Assert.Equal(ScreenNapApp.ExitCommand, app.OpenMenu()[^1].Id);
     }
 
     [Fact]
     [Trait("Requirement", "RUN-1")]
     [Trait("Requirement", "MENU-6")]
-    internal void Events_OfDifferentKindsSentBackToBack_AreEachHandledInTheOrderSent()
+    internal async Task Events_OfDifferentKindsSentBackToBack_AreEachHandledInTheOrderSent()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         app.OpenMenu();
@@ -61,16 +72,16 @@ public sealed class MenuTests
         app.Post(Win32.WM_COMMAND, ScreenNapApp.ReleaseAllCommand, 0);
         app.Post(Win32.WM_HOTKEY, FirstMonitorHotkeyId, 0);
 
-        Wait.Until(() => BlackoutEvents(app).Count == 5, TimeSpan.FromSeconds(10), "ScreenNap handles the five events");
-        Assert.Equal(["on", "off", "on", "release", "on"], BlackoutEvents(app));
+        await Wait.UntilAsync(async token => (await BlackoutEventsAsync(app, token)).Count == 5, TimeSpan.FromSeconds(10), "ScreenNap handles the five events");
+        Assert.Equal(["on", "off", "on", "release", "on"], await BlackoutEventsAsync(app));
         app.WaitForBlackoutCount(1);
     }
 
-    private static List<string> BlackoutEvents(ScreenNapApp app)
-        => [.. app.LogLines()
-            .Select(line => line.Contains("Blackout toggled on", StringComparison.Ordinal) ? "on"
-                : line.Contains("Blackout toggled off", StringComparison.Ordinal) ? "off"
-                : line.Contains("Releasing all blackout windows", StringComparison.Ordinal) ? "release"
+    private static async Task<List<string>> BlackoutEventsAsync(ScreenNapApp app, CancellationToken cancellationToken = default)
+        => [.. (await app.LogLinesAsync(cancellationToken))
+            .Select(line => line.Contains(LogEntries.BlackoutToggledOn, StringComparison.Ordinal) ? "on"
+                : line.Contains(LogEntries.BlackoutToggledOff, StringComparison.Ordinal) ? "off"
+                : line.Contains(LogEntries.ReleasingAll, StringComparison.Ordinal) ? "release"
                 : null)
             .OfType<string>()];
 

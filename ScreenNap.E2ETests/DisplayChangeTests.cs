@@ -6,49 +6,51 @@ namespace ScreenNap.E2ETests;
 
 public sealed class DisplayChangeTests
 {
-    private const string DebouncedEntry = "Display configuration changed (debounced)";
     private const int BurstLength = 3;
     private static readonly TimeSpan s_burstInterval = TimeSpan.FromMilliseconds(100);
+    // How long ScreenNap waits after the last change (specification DISP-1)
+    private static readonly TimeSpan s_debounce = TimeSpan.FromMilliseconds(500);
 
     public DisplayChangeTests() => TestAssets.RequireNoRunningScreenNap();
 
     [Fact]
     [Trait("Requirement", "DISP-1")]
-    internal void DisplayChange_Burst_ReconcilesOnceAfterTheBurstSettles()
+    internal async Task DisplayChange_Burst_ReconcilesOnceAfterTheBurstSettles()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
 
+        Stopwatch sinceLastChange = new();
         for (int i = 0; i < BurstLength; i++)
         {
             app.Post(Win32.WM_DISPLAYCHANGE, 0, 0);
+            sinceLastChange.Restart();
             Thread.Sleep(s_burstInterval);
         }
-        Stopwatch sinceLastChange = Stopwatch.StartNew();
-        app.WaitForLog(DebouncedEntry);
+        await app.WaitForLogAsync(LogEntries.DisplayChangeDebounced);
         TimeSpan settled = sinceLastChange.Elapsed;
 
         // A later single change is reconciled after anything the burst could still have queued
         app.Post(Win32.WM_DISPLAYCHANGE, 0, 0);
-        Wait.Until(() => DebouncedCount(app) >= 2, TimeSpan.FromSeconds(10), "the single change is reconciled");
+        await Wait.UntilAsync(async token => await DebouncedCountAsync(app, token) >= 2, TimeSpan.FromSeconds(10), "the single change is reconciled");
 
-        Assert.Equal(2, DebouncedCount(app));
-        Assert.True(settled >= TimeSpan.FromMilliseconds(300), $"Reconciliation ran {settled.TotalMilliseconds:0}ms after the last change");
+        Assert.Equal(2, await DebouncedCountAsync(app));
+        Assert.True(settled >= s_debounce, $"Reconciliation ran {settled.TotalMilliseconds:0}ms after the last change");
     }
 
-    private static int DebouncedCount(ScreenNapApp app)
-        => app.LogLines().Count(line => line.EndsWith(DebouncedEntry, StringComparison.Ordinal));
+    private static async Task<int> DebouncedCountAsync(ScreenNapApp app, CancellationToken cancellationToken = default)
+        => (await app.LogLinesAsync(cancellationToken)).Count(line => line.EndsWith(LogEntries.DisplayChangeDebounced, StringComparison.Ordinal));
 
     [Fact]
     [Trait("Requirement", "DISP-6")]
     [Trait("Requirement", "INV-2")]
-    internal void DisplayChange_LiveBlackout_KeepsExactlyOneBlackout()
+    internal async Task DisplayChange_LiveBlackout_KeepsExactlyOneBlackout()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         app.Select(ScreenNapApp.MonitorCommandBase);
         app.WaitForBlackoutCount(1);
 
         app.Post(Win32.WM_DISPLAYCHANGE, 0, 0);
-        app.WaitForLog(DebouncedEntry);
+        await app.WaitForLogAsync(LogEntries.DisplayChangeDebounced);
         app.OpenMenu();
 
         Assert.Single(app.BlackoutWindows());

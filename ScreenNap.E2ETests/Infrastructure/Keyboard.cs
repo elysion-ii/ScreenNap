@@ -50,6 +50,32 @@ internal static class Keyboard
             => Send([Key(digitKey, true), Key(Win32.VK_MENU, true), Key(Win32.VK_SHIFT, true), Key(Win32.VK_CONTROL, true)]);
     }
 
+    // Takes the digit's hotkey for the test, as another application holding it does, until released
+    internal static TakenHotkey TakeHotkey(int digit, int id)
+    {
+        if (!Win32.RegisterHotKey(IntPtr.Zero, id, HotkeyModifiers, (uint)(Win32.VK_0 + digit)))
+            throw new InvalidOperationException($"The test could not take Ctrl+Shift+Alt+{digit} (Win32 error: {Marshal.GetLastWin32Error()})");
+        return new TakenHotkey(id);
+    }
+
+    internal sealed class TakenHotkey(int id) : IDisposable
+    {
+        private bool _released;
+
+        // False when Windows does not release it
+        internal bool Release()
+        {
+            _released = true;
+            return Win32.UnregisterHotKey(IntPtr.Zero, id);
+        }
+
+        public void Dispose()
+        {
+            if (!_released)
+                _ = Release();
+        }
+    }
+
     // A hotkey another process holds cannot be registered again; registering and releasing it probes that
     internal static bool HotkeyIsHeldElsewhere(int digit)
     {

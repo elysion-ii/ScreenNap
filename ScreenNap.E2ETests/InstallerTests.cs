@@ -25,10 +25,11 @@ public sealed class InstallerTests : IDisposable
     private const string StartupTask = "Start with Windows";
 
     // The uninstaller's choices for a running ScreenNap, as build/Setup_ScreenNap.iss words
-    // their first lines, and the buttons of its confirmation and completion messages
+    // their first lines
     private const string CloseAndRetryChoice = "Close and retry";
     private const string RetryChoice = "Retry";
     private const string CancelChoice = "Cancel";
+    // The confirmation's and the completion message's buttons, in English
     private const string YesButton = "Yes";
     private const string OkButton = "OK";
     private static readonly TimeSpan s_installTimeout = TimeSpan.FromMinutes(2);
@@ -180,8 +181,8 @@ public sealed class InstallerTests : IDisposable
 
         await uninstall.PressAsync(CloseAndRetryChoice);
         Assert.True(app.Process.WaitForExit(TimeSpan.FromSeconds(30)), "The uninstaller did not close ScreenNap");
-        await uninstall.PressAsync(YesButton);
-        await uninstall.PressAsync(OkButton);
+        await uninstall.PressStandardAsync(Win32.IDYES, YesButton);
+        await uninstall.PressStandardAsync(Win32.IDOK, OkButton);
         await uninstall.WaitForExitAsync();
 
         Assert.False(File.Exists(InstalledExe));
@@ -206,8 +207,8 @@ public sealed class InstallerTests : IDisposable
 
         app.Exit();
         await uninstall.PressAsync(RetryChoice);
-        await uninstall.PressAsync(YesButton);
-        await uninstall.PressAsync(OkButton);
+        await uninstall.PressStandardAsync(Win32.IDYES, YesButton);
+        await uninstall.PressStandardAsync(Win32.IDOK, OkButton);
         await uninstall.WaitForExitAsync();
 
         Assert.False(File.Exists(InstalledExe));

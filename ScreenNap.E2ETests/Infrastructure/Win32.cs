@@ -41,6 +41,9 @@ internal static partial class Win32
 
     internal const uint CURSOR_SHOWING = 0x00000001;
     internal const uint CLR_INVALID = 0xFFFFFFFF;
+    // The control IDs of a message box's standard buttons
+    internal const int IDOK = 1;
+    internal const int IDYES = 6;
     // The window was destroyed while it was being read
     internal const int ERROR_INVALID_WINDOW_HANDLE = 1400;
 

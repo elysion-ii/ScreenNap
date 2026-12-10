@@ -52,24 +52,38 @@ internal sealed class InteractiveUninstall : IDisposable
         }
     }
 
-    // The first line of every button of the dialog that offers the button named
-    internal async Task<IReadOnlyList<string>> ButtonsOfDialogWithAsync(string button, CancellationToken cancellationToken = default)
+    // The first line of every button of the dialog that offers the button with that caption
+    internal async Task<IReadOnlyList<string>> ButtonsOfDialogWithAsync(string caption, CancellationToken cancellationToken = default)
     {
-        (Window dialog, _) = await DialogWithAsync(button, cancellationToken);
+        (Window dialog, _) = await DialogWithAsync(element => FirstLine(Readable(() => element.Name)) == caption, $"\"{caption}\"", cancellationToken);
         return [.. Buttons(dialog).Select(element => FirstLine(Readable(() => element.Name)))];
     }
 
+    // Presses the button with that caption, one the uninstaller's script words
+    internal Task PressAsync(string caption, CancellationToken cancellationToken = default)
+        => PressAsync(element => FirstLine(Readable(() => element.Name)) == caption, $"\"{caption}\"", cancellationToken);
+
+    // Presses a message's standard button, found by its control ID (for example IDYES) or by its
+    // English caption: a button Windows supplies is worded in Windows' display language and
+    // carries its control ID, while one the uninstaller words itself is English and may carry
+    // another ID
+    internal Task PressStandardAsync(int controlId, string englishCaption, CancellationToken cancellationToken = default)
+        => PressAsync(
+            element => IsControl(element, controlId) || FirstLine(Readable(() => element.Name)) == englishCaption,
+            $"the standard button {controlId} (\"{englishCaption}\")",
+            cancellationToken);
+
     // Presses the button of the dialog that offers it, and waits until that dialog is gone, so
     // the next step acts on the dialog that follows
-    internal async Task PressAsync(string button, CancellationToken cancellationToken = default)
+    private async Task PressAsync(Func<AutomationElement, bool> isButton, string description, CancellationToken cancellationToken)
     {
-        (Window dialog, AutomationElement target) = await DialogWithAsync(button, cancellationToken);
+        (Window dialog, AutomationElement target) = await DialogWithAsync(isButton, description, cancellationToken);
         IntPtr handle = dialog.Properties.NativeWindowHandle.ValueOrDefault;
         target.AsButton().Invoke();
         await Wait.UntilAsync(
             _ => Task.FromResult(!DialogWindows().Any(window => window.Properties.NativeWindowHandle.ValueOrDefault == handle)),
             s_timeout,
-            $"the dialog closes after \"{button}\"",
+            $"the dialog closes after {description}",
             cancellationToken);
     }
 
@@ -95,24 +109,45 @@ internal sealed class InteractiveUninstall : IDisposable
         }
     }
 
-    private async Task<(Window Dialog, AutomationElement Button)> DialogWithAsync(string button, CancellationToken cancellationToken)
+    private async Task<(Window Dialog, AutomationElement Button)> DialogWithAsync(Func<AutomationElement, bool> isButton, string description, CancellationToken cancellationToken)
     {
         (Window Dialog, AutomationElement Button)? found = null;
-        await Wait.UntilAsync(
-            _ =>
-            {
-                found = DialogWindows()
-                    .Select(window => (Window: window, Button: Buttons(window).FirstOrDefault(element => FirstLine(Readable(() => element.Name)) == button)))
-                    .Where(candidate => candidate.Button is not null)
-                    .Select(candidate => ((Window, AutomationElement)?)(candidate.Window, candidate.Button!))
-                    .FirstOrDefault();
-                return Task.FromResult(found is not null);
-            },
-            s_timeout,
-            $"the uninstaller shows a dialog offering \"{button}\"",
-            cancellationToken);
+        try
+        {
+            await Wait.UntilAsync(
+                _ =>
+                {
+                    found = DialogWindows()
+                        .Select(window => (Window: window, Button: Buttons(window).FirstOrDefault(isButton)))
+                        .Where(candidate => candidate.Button is not null)
+                        .Select(candidate => ((Window, AutomationElement)?)(candidate.Window, candidate.Button!))
+                        .FirstOrDefault();
+                    return Task.FromResult(found is not null);
+                },
+                s_timeout,
+                $"the uninstaller shows a dialog offering {description}",
+                cancellationToken);
+        }
+        catch (TimeoutException timeout)
+        {
+            throw new TimeoutException($"{timeout.Message}. Buttons on screen: {DescribeButtons()}", timeout);
+        }
         _ = _dialogProcessIds.Add(found!.Value.Dialog.Properties.ProcessId.ValueOrDefault);
         return found.Value;
+    }
+
+    // Every button of the dialogs on screen, with its name and automation ID, for a failed wait
+    private string DescribeButtons()
+        => string.Join(" | ", DialogWindows().SelectMany(window => Buttons(window).Select(element =>
+            $"\"{Readable(() => window.Title)}\": \"{Readable(() => element.Name)}\" ({Readable(() => element.AutomationId)})")));
+
+    // A message box's button carries its control ID as its automation ID; a task dialog's
+    // common button carries it after a prefix
+    private static bool IsControl(AutomationElement element, int controlId)
+    {
+        string id = Readable(() => element.AutomationId) ?? string.Empty;
+        string expected = controlId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return id == expected || id.EndsWith("_" + expected, StringComparison.Ordinal);
     }
 
     // The top-level windows of the processes started since the launch

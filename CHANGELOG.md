@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-10
+
 ### Changed
 - When ScreenNap cannot read the monitors reliably, the menu says so and lists a monitor it cannot identify as disabled, and a monitor hotkey, a monitor item, or the identify hotkey tells you to try again shortly instead of acting on a monitor it may have mistaken
 - When the tray menu cannot be opened, or a blackout cannot be closed by double-click or right-click, a notification now says so

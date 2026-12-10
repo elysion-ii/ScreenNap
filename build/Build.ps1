@@ -5,7 +5,8 @@ param(
     [string]$Runtime = "win-x64"
 )
 
-# Build folder is the current location, solution root is parent
+# The script lives in build/; the solution root, its parent, is the working directory
+# of every command below
 $BuildDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SolutionDir = Split-Path -Parent $BuildDir
 Set-Location $SolutionDir
@@ -28,7 +29,7 @@ if (Test-Path $OutputDir) { Remove-Item $OutputDir -Recurse -Force }
 New-Item -ItemType Directory -Path $OutputDir -Force -ErrorAction SilentlyContinue | Out-Null
 
 # Only the placeholder template of a configuration file belongs in the repository:
-# the real file carries credentials and environment-specific values; derive the untracked
+# the real file carries environment-specific values; derive the untracked
 # runtime file from <name>.template.<ext> when adopting configuration settings
 # (rule: docs/rules/dotnet.md, CONFIGFILE; applies when configuration settings are used)
 Write-Host "Verifying configuration files..." -ForegroundColor Cyan
@@ -96,7 +97,6 @@ Write-Host "Running ScreenNap tests..." -ForegroundColor Cyan
 dotnet test ScreenNap.Tests\ScreenNap.Tests.csproj -c $Configuration
 if ($LASTEXITCODE -ne 0) {
     Write-Host "   [ERROR] Tests failed - build aborted" -ForegroundColor Red
-    if (Test-Path $PublishDir) { Remove-Item $PublishDir -Recurse -Force }
     Write-Host "`n=== Build Failed ===" -ForegroundColor Red
     exit 1
 }

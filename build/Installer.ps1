@@ -66,16 +66,11 @@ if (-not $AppVersion) {
 }
 Write-Host "App version: $AppVersion (from Directory.Build.props)" -ForegroundColor Cyan
 
-# Release gate: if a changelog exists, it must have an entry for this version
-$ChangelogPath = Join-Path $SolutionDir "CHANGELOG.md"
-if (Test-Path $ChangelogPath) {
-    $VersionPattern = "^##\s*\[?" + [regex]::Escape($AppVersion) + "\]?(\s|$)"
-    $Entry = Select-String -Path $ChangelogPath -Pattern $VersionPattern
-    if (-not $Entry) {
-        Write-Host "   [ERROR] CHANGELOG.md has no entry for version $AppVersion" -ForegroundColor Red
-        Write-Host "   Add a '## [$AppVersion]' section before building the installer" -ForegroundColor Yellow
-        exit 1
-    }
+# Release gate: CHANGELOG.md has this version's section, read as the release workflow reads
+# it for the release notes, so a build that passes here cannot fail there after the tag
+& (Join-Path $BuildDir "ReleaseNotes.ps1") -Version $AppVersion | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    exit 1
 }
 
 $InstallerDir = Join-Path $BuildDir "Installer"

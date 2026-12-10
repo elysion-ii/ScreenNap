@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded-by: ../0008-feature-folders.md
 ---
 
 # Group the Source by Feature

@@ -11,8 +11,9 @@ Pushing the tag is what publishes. `.github/workflows/release.yml` triggers on `
 builds both release assets on a runner, and creates the GitHub Release with this
 version's `CHANGELOG.md` section as its notes. Nothing here uploads assets by hand.
 
-The entry state is a clean `main` holding every change the release contains, with
-`Directory.Build.props` still carrying the previous version. The goal state is the
+The entry state is a clean `main` with `Directory.Build.props` still carrying the
+previous version; every change the release contains is either already on `main` or on
+the branch that also carries the version bump (step 1). The goal state is the
 version commit merged into `origin/main`, an annotated tag `v{version}` on `origin`, a
 GitHub Release carrying both release assets, and the previous version's tag and release
 gone — only the current version stays published.
@@ -27,8 +28,8 @@ gone — only the current version stays published.
 - `C:\Program Files (x86)\Microsoft Visual Studio\Installer` is on `PATH`; the MSVC
   environment script invokes `vswhere` by bare name, and the publish fails with
   `MSB3073` when the directory is missing from `PATH`
-- Inno Setup 6.3 or later is installed (the installer script's `x64compatible`
-  architecture identifier needs 6.3); `build/Installer.ps1` looks for `ISCC.exe` in the
+- Inno Setup 6.3 or later is installed (the installer script's `x64os` architecture
+  identifier needs 6.3); `build/Installer.ps1` looks for `ISCC.exe` in the
   Inno Setup uninstall entries, on `PATH`, through the `.iss` file association, and in
   the default install folders, and aborts when none of them holds it
 - `gh auth status` reports an account with push access to `elysion-ii/ScreenNap`
@@ -63,23 +64,29 @@ In `CHANGELOG.md`, add a `## [{version}] - YYYY-MM-DD` heading directly below
 release from a user's perspective. This section becomes the published release notes
 verbatim, so write it for the people downloading the release.
 
-Confirmation: the heading matches `^## \[{version}\]` exactly — both
-`build/Installer.ps1` and the release workflow's notes extraction fail without it.
+Confirmation: `powershell -ExecutionPolicy Bypass -File build/ReleaseNotes.ps1 -Version {version}`
+exits 0 and prints the section. `build/Installer.ps1` and the release workflow read the
+section through this same script, so a heading it does not find fails both.
 
 ### 4. Commit both files together
 
 Commit `Directory.Build.props` and `CHANGELOG.md` in one commit, either on their own or
-together with the change being released. The pre-commit hook rejects a commit until
-AUDIT is confirmed; once the AUDIT procedure at the end of `docs/rules/standard.md` has
-run, commit with `git -c audit.ok=true commit`.
+together with the change being released, after the AUDIT procedure at the end of
+`docs/rules/standard.md` has passed. An AI agent working in this repository commits
+through its harness, whose hook (`.claude/settings.json`, `.codex/hooks.json`) refuses a
+`git commit` without `-c audit.ok=true`; the agent adds it once AUDIT has passed. A
+person committing from a terminal meets no hook and confirms AUDIT themselves.
 
 Confirmation: `git show --stat HEAD` lists both files in the same commit.
 
 ### 5. Merge the branch into `main`
 
-Push the branch and open a pull request. Before merging, confirm with
-`gh pr view {number}` that the pull request holds the intended commits, its checks
-pass, and it has no merge conflict; stop on a failing check. Merge it as one squash
+Run the end-to-end suite (`dotnet test ScreenNap.E2ETests/ScreenNap.E2ETests.csproj`,
+on an interactive desktop with no resident ScreenNap) and confirm it exits 0, then push
+the branch and open a pull request; run the suite again after every later push. Before
+merging, confirm with `gh pr view {number}` that the pull request holds the intended
+commits, its checks pass, and it has no merge conflict. When a check fails, do not
+merge: fix the cause on the branch, push, and confirm again until every check passes. Merge it as one squash
 commit whose message is written explicitly, because the default message copies the
 pull request title and co-author lines into `main`'s history:
 `gh pr merge {number} --squash --subject "{subject}" --body "{body}" --delete-branch`,

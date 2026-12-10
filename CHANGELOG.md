@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+- When ScreenNap cannot read the monitors reliably, the menu says so and lists a monitor it cannot identify as disabled, and a monitor hotkey, a monitor item, or the identify hotkey tells you to try again shortly instead of acting on a monitor it may have mistaken
+- When the tray menu cannot be opened, or a blackout cannot be closed by double-click or right-click, a notification now says so
+- When the tray icon cannot be added again after the taskbar is recreated, ScreenNap now keeps trying for a minute, as it does at startup, and then stops with a message
+- Old logs are now deleted each day while ScreenNap keeps running, not only at startup, and one day's log stops growing at 10 MB
+- A rejected `SCREENNAP_LOG_DIR` is now logged with the reason it was rejected, and log entries no longer contain messages in the Windows display language
+- A failure that leaves something you asked for undone, the kind a notification tells you about, is now logged as `ERROR`, apart from the `WARN` failures ScreenNap works around
+
+### Fixed
+- A blackout is no longer closed, and no second blackout is created on the same monitor, when Windows cannot report which physical monitor is which
+- Log retention and the uninstaller now delete only ScreenNap's own log files (`ScreenNap_` followed by eight digits), never another file whose name starts with `ScreenNap_`
+- When Windows reports no local application data folder, ScreenNap no longer writes its logs into the folder it was started from
+- Repeated taskbar notifications while the tray icon is being added no longer cut the one-minute wait short
+
 ## [1.8.0] - 2026-11-25
 
 ### Changed

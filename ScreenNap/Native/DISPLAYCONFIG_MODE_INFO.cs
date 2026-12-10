@@ -2,13 +2,14 @@ using System.Runtime.InteropServices;
 
 namespace ScreenNap.Native;
 
-// DISPLAYCONFIG_MODE_INFO is a union; we only need the size for buffer allocation
+// QueryDisplayConfig fills an array of these; ScreenNap reads no mode, so the union of
+// target, source, and desktop-image modes is held as its 48 bytes, giving the native
+// 64-byte structure
 [StructLayout(LayoutKind.Sequential)]
 internal struct DISPLAYCONFIG_MODE_INFO
 {
     internal uint infoType;
     internal uint id;
     internal LUID adapterId;
-    // Union of target/source mode - pad to full struct size
-    private unsafe fixed byte modeInfo[64];
+    private unsafe fixed ulong modeInfo[6];
 }

@@ -30,7 +30,8 @@ which of them apply, and it lists the commands that verify a change.
 3. Make your changes
 4. Verify the full build passes: `powershell -ExecutionPolicy Bypass -File build/Build.ps1` (format check, requirement coverage, and tests run before publishing)
 5. Commit with a clear message using [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `refactor:`, etc.)
-6. Open a Pull Request against `main`
+6. Run the end-to-end tests: `dotnet test ScreenNap.E2ETests/ScreenNap.E2ETests.csproj`. They drive the built ScreenNap on an interactive desktop, covering your monitors and pressing keys for the duration, so exit any running ScreenNap first; the installer tests also need `build/Installer.ps1` to have run, on a machine where ScreenNap is not installed
+7. Open a Pull Request against `main`, and run the end-to-end tests again after every later push to it
 
 CI will automatically verify your PR builds successfully.
 

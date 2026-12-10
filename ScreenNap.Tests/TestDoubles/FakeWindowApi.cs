@@ -8,7 +8,7 @@ namespace ScreenNap.Tests.TestDoubles;
 internal sealed class FakeWindowApi : IWindowApi
 {
     internal const int FailureError = 1400;
-    internal static readonly IntPtr ModuleHandle = new(0x400000);
+    private static readonly IntPtr s_moduleHandle = new(0x400000);
 
     private readonly Dictionary<string, WNDPROC> _classes = new(StringComparer.Ordinal);
     private long _nextHandle = 0x1000;
@@ -35,6 +35,9 @@ internal sealed class FakeWindowApi : IWindowApi
     // Zero stands for a DPI that cannot be read
     internal uint Dpi { get; set; } = WindowStyles.USER_DEFAULT_SCREEN_DPI;
 
+    // The handle of the one window of that class, alive or destroyed
+    internal IntPtr HandleOf(string className) => Windows.Single(pair => pair.Value.ClassName == className).Key;
+
     internal IEnumerable<FakeWindow> LiveWindows(string className)
         => Windows.Values.Where(window => window.IsAlive && window.ClassName == className);
 
@@ -49,7 +52,7 @@ internal sealed class FakeWindowApi : IWindowApi
     internal nint Tick(IntPtr hwnd, Func<uint, bool>? interval = null)
         => Send(hwnd, WindowStyles.WM_TIMER, TimerOf(hwnd, interval));
 
-    public IntPtr GetModuleHandle() => ModuleHandleFails ? Fail(IntPtr.Zero) : ModuleHandle;
+    public IntPtr GetModuleHandle() => ModuleHandleFails ? Fail(IntPtr.Zero) : s_moduleHandle;
 
     public bool RegisterClass(string className, uint classStyle, WNDPROC wndProc, IntPtr hInstance, IntPtr background, IntPtr cursor)
     {
@@ -135,7 +138,15 @@ internal sealed class FakeWindowApi : IWindowApi
 
     public IntPtr GetStockObject(int stockObject) => new(0x10 + stockObject);
 
-    public IntPtr LoadSystemCursor(int cursorId) => new(cursorId);
+    internal bool CursorLoadFails { get; set; }
+
+    public IntPtr LoadSystemCursor(int cursorId)
+    {
+        if (!CursorLoadFails)
+            return new(cursorId);
+        LastError = FailureError;
+        return IntPtr.Zero;
+    }
 
     public void SetCursor(IntPtr cursor)
     {

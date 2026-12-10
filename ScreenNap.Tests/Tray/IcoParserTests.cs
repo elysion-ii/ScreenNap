@@ -5,7 +5,20 @@ namespace ScreenNap.Tests.Tray;
 
 public sealed class IcoParserTests
 {
-    // The image sizes ScreenNap's icons carry; each image's data is 10 bytes long
+    // The .ico layout: a header, then one directory entry per image (width at its start,
+    // the image's length and offset further in), then the images
+    private const int HeaderLength = 6;
+    private const int TypeOffset = 2;
+    private const int CountOffset = 4;
+    private const int EntryLength = 16;
+    private const int EntryHeightOffset = 1;
+    private const int EntryImageLengthOffset = 8;
+    private const int EntryImageOffsetOffset = 12;
+    private const int LargestWidth = 256;
+    // The length of each test image's data
+    private const int ImageLength = 10;
+
+    // The image sizes ScreenNap's icons carry
     private static readonly int[] s_shippedSizes = [16, 24, 32, 48, 64, 72, 96, 128, 256];
 
     [Theory]
@@ -25,7 +38,7 @@ public sealed class IcoParserTests
         Assert.True(IcoParser.TryGetImage(ico, requested, out int offset, out int size));
 
         Assert.Equal(ImageOffset(s_shippedSizes, expectedWidth), offset);
-        Assert.Equal(10, size);
+        Assert.Equal(ImageLength, size);
     }
 
     [Fact]
@@ -54,7 +67,7 @@ public sealed class IcoParserTests
     {
         byte[] ico = Ico([16, 32]);
 
-        Assert.False(IcoParser.TryGetImage(ico[..20], 16, out _, out _));
+        Assert.False(IcoParser.TryGetImage(ico[..(HeaderLength + EntryLength - 2)], 16, out _, out _));
     }
 
     [Theory]
@@ -66,31 +79,33 @@ public sealed class IcoParserTests
     internal void TryGetImage_ImageOutsideTheData_SkipsIt(int imageSize, int imageOffset)
     {
         byte[] ico = Ico([16, 32]);
-        BitConverter.GetBytes(imageSize).CopyTo(ico, 6 + 8);
-        BitConverter.GetBytes(imageOffset).CopyTo(ico, 6 + 12);
+        BitConverter.GetBytes(imageSize).CopyTo(ico, HeaderLength + EntryImageLengthOffset);
+        BitConverter.GetBytes(imageOffset).CopyTo(ico, HeaderLength + EntryImageOffsetOffset);
 
         Assert.True(IcoParser.TryGetImage(ico, 16, out int offset, out _));
 
         Assert.Equal(ImageOffset([16, 32], 32), offset);
     }
 
-    // An .ico file with one 10-byte image per size, the images stored after the directory in its order
+    // An .ico file with one image per size, the images stored after the directory in its order
     private static byte[] Ico(int[] widths)
     {
-        int dataStart = 6 + (16 * widths.Length);
-        var ico = new byte[dataStart + (10 * widths.Length)];
-        BitConverter.GetBytes((ushort)1).CopyTo(ico, 2);
-        BitConverter.GetBytes((ushort)widths.Length).CopyTo(ico, 4);
+        int dataStart = HeaderLength + (EntryLength * widths.Length);
+        var ico = new byte[dataStart + (ImageLength * widths.Length)];
+        BitConverter.GetBytes((ushort)1).CopyTo(ico, TypeOffset);
+        BitConverter.GetBytes((ushort)widths.Length).CopyTo(ico, CountOffset);
         for (int i = 0; i < widths.Length; i++)
         {
-            int entry = 6 + (16 * i);
-            ico[entry] = (byte)(widths[i] == 256 ? 0 : widths[i]);
-            ico[entry + 1] = ico[entry];
-            BitConverter.GetBytes(10).CopyTo(ico, entry + 8);
-            BitConverter.GetBytes(dataStart + (10 * i)).CopyTo(ico, entry + 12);
+            int entry = HeaderLength + (EntryLength * i);
+            // A width of 256 is stored as 0
+            ico[entry] = (byte)(widths[i] == LargestWidth ? 0 : widths[i]);
+            ico[entry + EntryHeightOffset] = ico[entry];
+            BitConverter.GetBytes(ImageLength).CopyTo(ico, entry + EntryImageLengthOffset);
+            BitConverter.GetBytes(dataStart + (ImageLength * i)).CopyTo(ico, entry + EntryImageOffsetOffset);
         }
         return ico;
     }
 
-    private static int ImageOffset(int[] widths, int width) => 6 + (16 * widths.Length) + (10 * Array.IndexOf(widths, width));
+    private static int ImageOffset(int[] widths, int width)
+        => HeaderLength + (EntryLength * widths.Length) + (ImageLength * Array.IndexOf(widths, width));
 }

@@ -1,6 +1,7 @@
 ---
-status: accepted
-supersedes: archive/0002-arch-functional-core-shell.md
+status: superseded
+supersedes: 0002-arch-functional-core-shell.md
+superseded-by: ../0007-end-to-end-tests-drive-the-built-application.md
 ---
 
 # End-to-End Tests Drive the Built Application Alongside a Functional Core

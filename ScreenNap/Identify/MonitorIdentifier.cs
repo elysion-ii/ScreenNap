@@ -1,4 +1,5 @@
 using System.Globalization;
+using ScreenNap.Logging;
 using ScreenNap.Monitors;
 using ScreenNap.Notifications;
 
@@ -8,10 +9,10 @@ internal sealed class MonitorIdentifier
 {
     private readonly IIdentifyOverlays _overlays;
     private readonly IUserNotifier _notifier;
-    private readonly Func<IReadOnlyList<MonitorInfo>> _enumerateMonitors;
+    private readonly Func<MonitorEnumeration> _enumerateMonitors;
     private readonly CultureInfo _culture;
 
-    internal MonitorIdentifier(IIdentifyOverlays overlays, IUserNotifier notifier, Func<IReadOnlyList<MonitorInfo>> enumerateMonitors, CultureInfo culture)
+    internal MonitorIdentifier(IIdentifyOverlays overlays, IUserNotifier notifier, Func<MonitorEnumeration> enumerateMonitors, CultureInfo culture)
     {
         _overlays = overlays;
         _notifier = notifier;
@@ -27,7 +28,8 @@ internal sealed class MonitorIdentifier
             return;
         }
 
-        IReadOnlyList<MonitorInfo> monitors = _enumerateMonitors();
+        MonitorEnumeration enumeration = _enumerateMonitors();
+        IReadOnlyList<MonitorInfo> monitors = enumeration.Monitors;
         var failedNumbers = new List<int>();
         bool closingTimerStarted = false;
         for (int i = 0; i < monitors.Count; i++)
@@ -42,6 +44,13 @@ internal sealed class MonitorIdentifier
                 closingTimerStarted = true;
         }
 
+        // Some numbers are missing from an incomplete reading, so the user's request is only
+        // partly done (specification IDN-6, ERR-13, ERR-9)
+        if (!enumeration.IsComplete)
+        {
+            Logger.Error($"Identification overlays shown for {monitors.Count} monitor(s) only: the monitors could not all be read");
+            _notifier.Notify(FailureNotices.MonitorsUnreadable(_culture));
+        }
         if (failedNumbers.Count > 0)
             _notifier.Notify(FailureNotices.OverlaysNotCreated(failedNumbers, _culture));
     }

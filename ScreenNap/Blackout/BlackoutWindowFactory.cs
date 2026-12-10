@@ -6,6 +6,7 @@ namespace ScreenNap.Blackout;
 
 internal sealed class BlackoutWindowFactory : IBlackoutWindowFactory
 {
+    internal const string ClassName = "ScreenNap_Blackout";
     private const string Title = "ScreenNap Blackout";
 
     private readonly IWindowApi _api;
@@ -20,7 +21,7 @@ internal sealed class BlackoutWindowFactory : IBlackoutWindowFactory
     {
         _api = api;
         _windowClass = new WindowClass(
-            "ScreenNap_Blackout",
+            ClassName,
             WindowStyles.CS_DBLCLKS | WindowStyles.CS_HREDRAW | WindowStyles.CS_VREDRAW,
             WndProc,
             api);
@@ -35,7 +36,8 @@ internal sealed class BlackoutWindowFactory : IBlackoutWindowFactory
             return null;
         }
 
-        RegisterClassOnce(hInstance);
+        if (!RegisterClassOnce(hInstance))
+            return null;
 
         RECT bounds = monitor.Bounds;
         IntPtr handle = _api.CreateWindow(
@@ -62,7 +64,7 @@ internal sealed class BlackoutWindowFactory : IBlackoutWindowFactory
         }
         Logger.Info($"Blackout window created: {monitor.DevicePath} ({bounds.Left},{bounds.Top} {bounds.Width}x{bounds.Height})");
 
-        var window = new BlackoutWindow(_api, handle, monitor.DevicePath, monitor.Identity, Environment.TickCount64, () => WindowRaised?.Invoke());
+        var window = new BlackoutWindow(_api, handle, monitor, Environment.TickCount64, () => WindowRaised?.Invoke());
         _windows[handle] = window;
         window.StartTopmostMaintenance();
         WindowRaised?.Invoke();
@@ -75,27 +77,31 @@ internal sealed class BlackoutWindowFactory : IBlackoutWindowFactory
             Logger.Warn("UnregisterClassW failed for blackout window", _api.LastError);
     }
 
-    private void RegisterClassOnce(IntPtr hInstance)
+    // False when the class cannot be registered, so no window is created for it
+    private bool RegisterClassOnce(IntPtr hInstance)
     {
         if (_windowClass.IsRegistered)
-            return;
+            return true;
 
         IntPtr backgroundBrush = _api.GetStockObject(WindowStyles.BLACK_BRUSH);
         if (backgroundBrush == IntPtr.Zero)
         {
             Logger.Error("GetStockObject(BLACK_BRUSH) failed for blackout window class");
-            return;
+            return false;
         }
 
         IntPtr cursor = _api.LoadSystemCursor(WindowStyles.IDC_ARROW);
         if (cursor == IntPtr.Zero)
         {
             Logger.Error("LoadCursorW failed for blackout window class", _api.LastError);
-            return;
+            return false;
         }
 
-        if (!_windowClass.Register(hInstance, backgroundBrush, cursor))
-            Logger.Error("RegisterClassExW failed for blackout window", _api.LastError);
+        if (_windowClass.Register(hInstance, backgroundBrush, cursor))
+            return true;
+
+        Logger.Error("RegisterClassExW failed for blackout window", _api.LastError);
+        return false;
     }
 
     private nint WndProc(IntPtr hWnd, uint msg, nuint wParam, nint lParam)

@@ -18,7 +18,7 @@ public sealed class DisplayChangeDebounceTests
         var api = new FakeWindowApi();
         api.TimerStartFails = (_, _) => true;
         int enumerations = 0;
-        var debounce = new DisplayChangeDebounce(api, Manager(), () => { enumerations++; return []; });
+        var debounce = new DisplayChangeDebounce(api, Manager(), () => { enumerations++; return Enumerations.Complete(); });
         using var log = new LogCapture();
 
         debounce.OnDisplayChange(s_messageWindow);
@@ -39,12 +39,13 @@ public sealed class DisplayChangeDebounceTests
 
     [Fact]
     [Trait("Requirement", "ERR-10")]
-    internal void OnTimer_TimerCannotBeStopped_LogsItAndStillReconciles()
+    [Trait("Requirement", "DISP-1")]
+    internal void OnTimer_TimerCannotBeStopped_LogsItAndReconcilesOncePerWait()
     {
         var api = new FakeWindowApi();
         api.TimerStopFails = (_, _) => true;
         int enumerations = 0;
-        var debounce = new DisplayChangeDebounce(api, Manager(), () => { enumerations++; return []; });
+        var debounce = new DisplayChangeDebounce(api, Manager(), () => { enumerations++; return Enumerations.Complete(); });
         debounce.OnDisplayChange(s_messageWindow);
         using var log = new LogCapture();
 
@@ -52,6 +53,13 @@ public sealed class DisplayChangeDebounceTests
 
         Assert.Equal(1, enumerations);
         LogAssert.Logged(log, "WARN", "KillTimer failed for display-change debounce");
+
+        debounce.OnTimer(s_messageWindow);
+        Assert.Equal(1, enumerations);
+
+        debounce.OnDisplayChange(s_messageWindow);
+        debounce.OnTimer(s_messageWindow);
+        Assert.Equal(2, enumerations);
     }
 
     private static BlackoutManager Manager() => new(new FakeBlackoutWindowFactory(), new FakeUserNotifier(), s_english);

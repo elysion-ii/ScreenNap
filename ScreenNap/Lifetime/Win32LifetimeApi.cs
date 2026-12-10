@@ -33,7 +33,7 @@ internal sealed class Win32LifetimeApi : ILifetimeApi
         }
         catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or IOException)
         {
-            Logger.Error($"The single-instance check failed: {ex.GetType().Name}: {ex.Message}");
+            Logger.Error($"The single-instance check failed: {Logger.Describe(ex)}");
             return SingleInstanceState.CheckFailed;
         }
     }
@@ -44,11 +44,10 @@ internal sealed class Win32LifetimeApi : ILifetimeApi
 
     public bool RunMessageLoop()
     {
-        const int GetMessageFailed = -1;
         int result;
         while ((result = User32.GetMessageW(out MSG msg, IntPtr.Zero, 0, 0)) != 0)
         {
-            if (result == GetMessageFailed)
+            if (result == WindowStyles.GET_MESSAGE_FAILED)
                 return false;
             _ = User32.TranslateMessage(ref msg);
             _ = User32.DispatchMessageW(ref msg);

@@ -20,6 +20,7 @@ internal sealed class AppLifetime
     private const nuint TrayRetryTimerId = 5;
     private const uint TrayRetryIntervalMs = 1000;
     private const int TrayRetryAttempts = 60;
+    internal const string MessageWindowClassName = "ScreenNap_MessageWindow";
 
     private readonly ILifetimeApi _lifetimeApi;
     private readonly IWindowApi _windowApi;
@@ -27,11 +28,12 @@ internal sealed class AppLifetime
     private readonly IPopupMenuApi _menuApi;
     private readonly IHotkeyApi _hotkeyApi;
     private readonly IOverlayPaintApi _overlayPaintApi;
-    private readonly Func<IReadOnlyList<MonitorInfo>> _enumerateMonitors;
+    private readonly Func<MonitorEnumeration> _enumerateMonitors;
     private readonly CultureInfo _culture;
     private readonly WindowClass _messageWindowClass;
     private uint _taskbarCreatedMessage;
     private int _trayRetriesLeft;
+    private bool _hotkeysRegistered;
     private Features? _features;
 
     internal AppLifetime(
@@ -41,7 +43,7 @@ internal sealed class AppLifetime
         IPopupMenuApi menuApi,
         IHotkeyApi hotkeyApi,
         IOverlayPaintApi overlayPaintApi,
-        Func<IReadOnlyList<MonitorInfo>> enumerateMonitors,
+        Func<MonitorEnumeration> enumerateMonitors,
         CultureInfo culture)
     {
         _lifetimeApi = lifetimeApi;
@@ -52,7 +54,7 @@ internal sealed class AppLifetime
         _overlayPaintApi = overlayPaintApi;
         _enumerateMonitors = enumerateMonitors;
         _culture = culture;
-        _messageWindowClass = new WindowClass("ScreenNap_MessageWindow", 0, MessageWndProc, windowApi);
+        _messageWindowClass = new WindowClass(MessageWindowClassName, 0, MessageWndProc, windowApi);
     }
 
     internal void Run()
@@ -72,7 +74,7 @@ internal sealed class AppLifetime
                 Strings.NotifyTitle(_culture),
                 WindowStyles.MB_OK | WindowStyles.MB_ICONINFORMATION))
             {
-                Logger.Error("MessageBoxW failed for the single-instance notification");
+                Logger.Error("MessageBoxW failed for the single-instance notification", _lifetimeApi.LastError);
             }
             return;
         }
@@ -114,7 +116,7 @@ internal sealed class AppLifetime
         switch (features.TrayIcon.Create())
         {
             case TrayIconCreation.Created:
-                features.Hotkeys.Register(messageWindow);
+                RegisterHotkeysOnce(messageWindow, features);
                 RunMessageLoop();
                 break;
 
@@ -141,7 +143,8 @@ internal sealed class AppLifetime
         }
     }
 
-    // The taskbar may not be ready yet, as at sign-in: adding the icon is tried again (ERR-2)
+    // The taskbar may not be ready yet, as at sign-in, or may have just been recreated: adding
+    // the icon is tried again (specification ERR-2, TRAY-5)
     private bool StartTrayRetry(IntPtr messageWindow)
     {
         if (!_windowApi.SetTimer(messageWindow, TrayRetryTimerId, TrayRetryIntervalMs))
@@ -155,22 +158,60 @@ internal sealed class AppLifetime
         return true;
     }
 
-    private void RetryTrayIcon(IntPtr messageWindow, Features features)
+    // One second of the retry has passed; only these ticks count toward its end (ERR-2)
+    private void OnTrayRetryTimer(IntPtr messageWindow, Features features)
     {
-        if (features.TrayIcon.Restore(features.BlackoutManager.ActiveCount))
-        {
-            StopTrayRetry(messageWindow);
-            features.Hotkeys.Register(messageWindow);
+        if (TryAddTrayIcon(messageWindow, features))
             return;
-        }
 
         if (--_trayRetriesLeft > 0)
             return;
 
         StopTrayRetry(messageWindow);
         Logger.Error($"The tray icon could not be added within {TrayRetryAttempts} seconds");
+        StopForMissingTrayIcon();
+    }
+
+    // The taskbar was created: during a retry this is one extra try that does not shorten it;
+    // otherwise the icon is added again, with a retry when that fails (ERR-2, TRAY-5)
+    private void OnTaskbarCreated(IntPtr messageWindow, Features features)
+    {
+        if (_trayRetriesLeft > 0)
+        {
+            TryAddTrayIcon(messageWindow, features);
+            return;
+        }
+
+        if (!features.TrayIcon.Restore(features.BlackoutManager.ActiveCount) && !StartTrayRetry(messageWindow))
+            StopForMissingTrayIcon();
+    }
+
+    private bool TryAddTrayIcon(IntPtr messageWindow, Features features)
+    {
+        if (!features.TrayIcon.Restore(features.BlackoutManager.ActiveCount))
+            return false;
+
+        StopTrayRetry(messageWindow);
+        RegisterHotkeysOnce(messageWindow, features);
+        return true;
+    }
+
+    // Without the tray icon the user has no way to open the menu or exit (specification ERR-2)
+    private void StopForMissingTrayIcon()
+    {
         ShowFailure(Strings.NotifyTrayFailed(_culture));
         _lifetimeApi.PostQuit();
+    }
+
+    // The hotkeys are registered once the icon is first added; adding it again after the
+    // taskbar is recreated keeps them (specification ERR-2)
+    private void RegisterHotkeysOnce(IntPtr messageWindow, Features features)
+    {
+        if (_hotkeysRegistered)
+            return;
+
+        features.Hotkeys.Register(messageWindow);
+        _hotkeysRegistered = true;
     }
 
     private void StopTrayRetry(IntPtr messageWindow)
@@ -195,7 +236,7 @@ internal sealed class AppLifetime
             trayIcon,
             blackoutWindows,
             blackoutManager,
-            new ContextMenu(blackoutManager, _enumerateMonitors, _menuApi, _lifetimeApi.PostQuit, _culture),
+            new ContextMenu(blackoutManager, _enumerateMonitors, _menuApi, trayIcon, _lifetimeApi.PostQuit, _culture),
             new HotkeyManager(blackoutManager, identifier, trayIcon, _enumerateMonitors, _hotkeyApi, _culture),
             overlays,
             new DisplayChangeDebounce(_windowApi, blackoutManager, _enumerateMonitors));
@@ -205,6 +246,9 @@ internal sealed class AppLifetime
     private void Shutdown(Features features, IntPtr messageWindow, IntPtr hInstance)
     {
         Logger.Info("Application exiting");
+        if (_trayRetriesLeft > 0)
+            StopTrayRetry(messageWindow);
+        features.DisplayChange.Stop(messageWindow);
         features.Hotkeys.Unregister(messageWindow);
         features.TrayIcon.Remove();
         features.BlackoutManager.CloseAllAtExit();
@@ -222,7 +266,7 @@ internal sealed class AppLifetime
     private void ShowFailure(string message)
     {
         if (!_lifetimeApi.ShowMessage(message, Strings.NotifyTitle(_culture), WindowStyles.MB_OK | WindowStyles.MB_ICONERROR))
-            Logger.Error("MessageBoxW failed for a failure notification");
+            Logger.Error("MessageBoxW failed for a failure notification", _lifetimeApi.LastError);
     }
 
     private nint MessageWndProc(IntPtr hWnd, uint msg, nuint wParam, nint lParam)
@@ -242,23 +286,20 @@ internal sealed class AppLifetime
         // A failed registration leaves zero, the value of WM_NULL, which the menu posts (TRAY-5)
         if (_taskbarCreatedMessage != 0 && msg == _taskbarCreatedMessage)
         {
-            if (_trayRetriesLeft > 0)
-                RetryTrayIcon(hWnd, features);
-            else
-                features.TrayIcon.Restore(features.BlackoutManager.ActiveCount);
+            OnTaskbarCreated(hWnd, features);
             return 0;
         }
 
         switch (msg)
         {
             case WindowStyles.WM_TRAYICON:
-                uint eventMsg = (uint)(lParam & 0xFFFF);
+                uint eventMsg = MessageParameter.LowWord(lParam);
                 if (eventMsg == WindowStyles.WM_LBUTTONUP || eventMsg == WindowStyles.WM_RBUTTONUP)
                     features.ContextMenu.Show(hWnd);
                 return 0;
 
             case WindowStyles.WM_COMMAND:
-                features.ContextMenu.HandleCommand((int)(wParam & 0xFFFF));
+                features.ContextMenu.HandleCommand((int)MessageParameter.LowWord(wParam));
                 return 0;
 
             case WindowStyles.WM_HOTKEY:
@@ -270,7 +311,7 @@ internal sealed class AppLifetime
                 return 0;
 
             case WindowStyles.WM_TIMER when wParam == TrayRetryTimerId:
-                RetryTrayIcon(hWnd, features);
+                OnTrayRetryTimer(hWnd, features);
                 return 0;
 
             case WindowStyles.WM_TIMER when wParam == DisplayChangeDebounce.TimerId:

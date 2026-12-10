@@ -9,10 +9,14 @@ internal sealed class Win32TrayIconApi : ITrayIconApi
 
     public bool NotifyIcon(uint command, ref NOTIFYICONDATAW data) => Shell32.Shell_NotifyIconW(command, ref data);
 
-    public int SmallIconSize()
+    public int SmallIconSize(out int hresult)
     {
+        hresult = 0;
         IntPtr primary = User32.MonitorFromPoint(default, WindowStyles.MONITOR_DEFAULTTOPRIMARY);
-        if (primary == IntPtr.Zero || Shcore.GetDpiForMonitor(primary, WindowStyles.MDT_EFFECTIVE_DPI, out uint dpi, out _) != 0)
+        if (primary == IntPtr.Zero)
+            return 0;
+        hresult = Shcore.GetDpiForMonitor(primary, WindowStyles.MDT_EFFECTIVE_DPI, out uint dpi, out _);
+        if (hresult != 0)
             return 0;
         return User32.GetSystemMetricsForDpi(WindowStyles.SM_CXSMICON, dpi);
     }

@@ -17,7 +17,7 @@ writing, and retirement.
 - `AGENTS.md`: router holding repository facts, commands, the Applications table, the path of the code map (`Code Map`), and reading instructions — no rule text. A sentence pointing to a rule ("pass the AUDIT gate in `standard.md`") is a reading instruction; a sentence stating an obligation itself ("run tests before committing") is rule text.
 - `docs/rules/`: development and change rules (shared rules, stack rules, and application rules; mechanical tooling enforces what it can, and these files govern the obligations code and documents must uphold).
 - `docs/specs/`: externally observable behavior the system must exhibit.
-- `docs/adr/`: adopted architectural decisions, reasoning, consequences, rejected alternatives, and revisit conditions.
+- `docs/adr/`: adopted architectural, design, and specification decisions — their context, reasoning, consequences, rejected alternatives, and revisit conditions.
 - `docs/guides/`: reproducible working procedures.
 - `docs/references/`: durable factual knowledge consulted during work.
 - `docs/investigations/`, `docs/notes/`, `docs/plans/`, `docs/inbox/`, and `docs/archive/`: single-purpose roles defined in Category Notes below; never blend them.
@@ -31,7 +31,7 @@ Applies to all non-source documents in the repository. Every document must stand
 - **State the property, not a proxy or temporary tool**: state the invariant property or goal to protect before naming any concrete mechanism that satisfies it (specifications omit implementation mechanisms per `Category Notes`), and include numbers only when the number itself is an enforceable criterion (e.g., system limit, protocol threshold, default).
 - **Normative requirements (`docs/rules/`, `docs/specs/`, `docs/adr/`, acceptance criteria)**:
   - **Checkable criteria and boundaries**: state observable pass/fail conditions (never vague adjectives alone such as "simple" or "clean"), define boundary terms, mark whether a list is illustrative (`e.g.`) or exhaustive (`only`), and state both sides of any conditional permission or exception.
-  - **Include non-obvious reasons**: state why a requirement or prohibition holds inside the requirement itself so a reader facing an edge case preserves its intent rather than guessing or defending wording blindly.
+  - **State the reason, not just provenance**: state what property, constraint, or goal each rule or requirement protects (in `docs/rules/`, at the rule or its enclosing rule section; in `docs/specs/`, for every behavioral decision and constraint per `specs.md`) so a reader facing an edge case or future change knows what must be preserved without guessing — never omit a reason as "obvious", because writers judge obviousness from context future readers lack. Citing provenance (where, when, or by whom something was decided — e.g., an upstream document section, issue ID, or decision date) records traceability, not *why*, and never substitutes for stating the reason inside the repository. State concise current reasons (one or two sentences) in place; when preserving intent requires recording rejected alternatives (`Current facts and purpose first` excludes avoided alternatives from rules and specifications), multi-factor trade-offs, revisit conditions, or one rationale shared across multiple requirements (`standard.md` One Home per Piece of Knowledge), record them in `docs/adr/` (or `docs/adr/<App>/` under `Application Scope`) and keep a one-sentence conclusion and relative path at the rule or requirement itself.
   - **Explicit interaction on overlaps**: whenever two requirements govern the same artifact or boundary, state how they interact instead of leaving the reader to pick one.
 
 ### Requirement IDs
@@ -92,7 +92,7 @@ One scope rule applies across all categories: a document directly under `docs/<c
 | Repository fact, command, or routing instruction (no rule text)? | Root `AGENTS.md` (or nested `AGENTS.md` for a subtree) |
 | Folder of a feature, or home of a mechanism shared across features? | The code map (`Code Map`) |
 | Exhaustive input → output specification test vectors? | Table-driven test code |
-| Record of an architectural decision and its rationale? | `docs/adr/` |
+| Record of an architectural, design, or specification decision and its rationale (including rejected alternatives or revisit conditions)? | `docs/adr/` |
 | Externally observable system behavior (specification)? | `docs/specs/` |
 | Reproducible working procedure? | `docs/guides/` (excluding generic rules already covered in `docs/rules/`) |
 | Durable reference fact consulted during work? | `docs/references/` |
@@ -108,7 +108,7 @@ One scope rule applies across all categories: a document directly under `docs/<c
 
 - **`AGENTS.md` (router)**: holds descriptions, technology stack, Applications table, real commands, the code map path, and reading/AUDIT instructions — zero rule bodies. Never duplicate rule text across `AGENTS.md` and `docs/rules/`.
 - **`docs/rules/`**: holds rule bodies across the three tiers defined in `standard.md` (Application rules > Stack rules > Shared rules). Never duplicate rules across files.
-- **`docs/specs/`**: specifies externally observable system behavior (e.g., purpose, scope, users and external systems, required behavior, inputs/outputs, error behavior, invariants, non-functional requirements, out of scope — including whichever sections apply to the system) with zero implementation details (no internal classes, libraries, or algorithms). Every requirement carries an ID verified by tests (`testing.md` Requirement Coverage), and decision completeness follows `specs.md`.
+- **`docs/specs/`**: specifies externally observable system behavior (e.g., purpose, scope, users and external systems, required behavior, inputs/outputs, error behavior, invariants, non-functional requirements, out of scope — including whichever sections apply to the system) with zero implementation details (no internal classes, libraries, or algorithms). Every requirement carries an ID verified by tests (`testing.md` Requirement Coverage), and decision completeness, decision authority, and reasons follow `specs.md`.
 - **`docs/adr/`**: records adopted decisions in Nygard structure (`Context`, `Decision`, `Consequences` required; `Alternatives considered`, `Revisit when` when applicable). Superseded ADRs name their successor in `superseded-by` and move to `docs/adr/archive/`, never `docs/archive/`.
 - **`docs/guides/`**: holds repository- or application-specific reproducible procedures. Do not duplicate generic procedures already established in shared rule files or external tool documentation; include only repository-specific steps or repository decisions layered atop a shared standard.
 - **`docs/references/`**: holds durable facts hard to recover from source alone (e.g., external protocol quirks, auth flows, data mappings, legacy constraints, domain glossary, architecture overviews).

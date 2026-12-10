@@ -23,7 +23,7 @@ jobs:
         run: choco install innosetup -y --no-progress
 
       # The MSVC environment script the Native AOT publish runs invokes vswhere by
-      # bare name (docs/rules/dotnet-client.md NATIVEDEP; README.md Prerequisites).
+      # bare name (README.md Prerequisites).
       - name: Put vswhere on PATH
         shell: pwsh
         run: |
@@ -36,18 +36,14 @@ jobs:
       - name: Build Installer
         run: pwsh build/Installer.ps1
 
-      # The release notes are this version's CHANGELOG.md section, so the published
-      # notes and the changelog never drift apart.
+      # The release notes are this version's CHANGELOG.md section, read by the same script
+      # that gated the installer build, so the published notes and the changelog never drift
+      # apart.
       - name: Extract release notes
         shell: pwsh
         run: |
           $version = '${{ github.ref_name }}'.TrimStart('v')
-          $heading = '^## \[' + [regex]::Escape($version) + '\].*?$'
-          $pattern = '(?ms)' + $heading + '(.*?)(?=^## |\z)'
-          $found = [regex]::Match((Get-Content CHANGELOG.md -Raw), $pattern)
-          if (-not $found.Success) { throw "CHANGELOG.md has no section for $version" }
-          $found.Groups[1].Value.Trim() | Set-Content release-notes.md -Encoding utf8
-          Get-Content release-notes.md
+          ./build/ReleaseNotes.ps1 -Version $version -OutFile release-notes.md
 
       - name: Create Release
         uses: softprops/action-gh-release@v2

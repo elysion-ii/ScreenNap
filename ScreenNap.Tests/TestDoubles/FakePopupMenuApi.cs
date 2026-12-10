@@ -14,11 +14,19 @@ internal sealed class FakePopupMenuApi : IPopupMenuApi
 
     internal POINT? CursorPosition { get; set; } = new POINT { X = 640, Y = 480 };
     internal bool DestroyMenuFails { get; set; }
+    internal bool CreateFails { get; set; }
+    internal bool TrackFails { get; set; }
     internal List<(uint Flags, nuint ItemId, string? Text)> Items { get; } = [];
     internal List<(int X, int Y)> OpenedAt { get; } = [];
     internal int DestroyedMenus { get; private set; }
 
-    public IntPtr CreatePopupMenu() => s_menu;
+    public IntPtr CreatePopupMenu()
+    {
+        if (!CreateFails)
+            return s_menu;
+        LastError = FailureError;
+        return IntPtr.Zero;
+    }
 
     public bool AppendMenu(IntPtr menu, uint flags, nuint itemId, string? text)
     {
@@ -39,7 +47,9 @@ internal sealed class FakePopupMenuApi : IPopupMenuApi
     public bool TrackPopupMenu(IntPtr menu, uint flags, int x, int y, IntPtr hwnd)
     {
         OpenedAt.Add((x, y));
-        return true;
+        if (TrackFails)
+            LastError = FailureError;
+        return !TrackFails;
     }
 
     public bool PostMessage(IntPtr hwnd, uint message, nuint wParam, nint lParam) => true;

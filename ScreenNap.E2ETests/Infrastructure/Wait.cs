@@ -17,6 +17,18 @@ internal static class Wait
         }
     }
 
+    // For a condition that reads files, which it reads asynchronously
+    internal static async Task UntilAsync(Func<CancellationToken, Task<bool>> condition, TimeSpan timeout, string description, CancellationToken cancellationToken = default)
+    {
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        while (!await condition(cancellationToken))
+        {
+            if (stopwatch.Elapsed > timeout)
+                throw new TimeoutException($"Timed out after {timeout.TotalSeconds:0.#}s waiting until {description}");
+            await Task.Delay(s_pollInterval, cancellationToken);
+        }
+    }
+
     internal static IntPtr ForWindow(Func<IntPtr> probe, TimeSpan timeout, string description)
     {
         IntPtr window = IntPtr.Zero;

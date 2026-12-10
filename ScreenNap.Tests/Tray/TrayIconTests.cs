@@ -103,8 +103,8 @@ public sealed class TrayIconTests
 
     [Theory]
     [Trait("Requirement", "ERR-2")]
-    [InlineData("icon-normal.ico")]
-    [InlineData("icon-active.ico")]
+    [InlineData(TrayIcon.NormalIconResource)]
+    [InlineData(TrayIcon.ActiveIconResource)]
     internal void Create_ImageCannotBeLoaded_LogsItAndAddsNoIcon(string missingImage)
     {
         var api = new FakeTrayIconApi();
@@ -114,7 +114,8 @@ public sealed class TrayIconTests
 
         Assert.Equal(TrayIconCreation.ImageMissing, trayIcon.Create());
         Assert.Equal(0, api.Count(WindowStyles.NIM_ADD));
-        LogAssert.Logged(log, "ERROR", $"Tray icon image could not be loaded ({missingImage})");
+        LogAssert.Logged(log, "ERROR", $"Tray icon image could not be loaded ({missingImage}) (Win32 error: {FakeTrayIconApi.FailureError})");
+        Assert.Single(log.Entries, entry => entry.Level == "ERROR");
     }
 
     [Fact]
@@ -161,17 +162,21 @@ public sealed class TrayIconTests
         Assert.Equal([pixels, pixels], api.LoadedSizes);
     }
 
-    [Fact]
+    // Rows: Windows reports no code, then an HRESULT, which the entry names (L10N-5)
+    [Theory]
     [Trait("Requirement", "TRAY-7")]
-    internal void Construct_ScalingCannotBeRead_LoadsTheIconsAtTheHundredPercentSizeAndLogsIt()
+    [Trait("Requirement", "L10N-5")]
+    [InlineData(0, "The display scaling cannot be read; drawing the tray icon at 16 pixels")]
+    [InlineData(unchecked((int)0x80070057), "The display scaling cannot be read (HRESULT 0x80070057); drawing the tray icon at 16 pixels")]
+    internal void Construct_ScalingCannotBeRead_LoadsTheIconsAtTheHundredPercentSizeAndLogsIt(int hresult, string logged)
     {
-        var api = new FakeTrayIconApi { SmallIconPixels = 0 };
+        var api = new FakeTrayIconApi { SmallIconPixels = 0, ScalingFailure = hresult };
         using var log = new LogCapture();
 
         _ = new TrayIcon(s_messageWindow, s_english, api);
 
         Assert.Equal([16, 16], api.LoadedSizes);
-        LogAssert.Logged(log, "WARN", "The display scaling cannot be read; drawing the tray icon at 16 pixels");
+        Assert.Equal([new LogCapture.Entry("WARN", logged)], log.Entries.Where(entry => entry.Level == "WARN"));
     }
 
     private static TrayIcon CreatedTrayIcon(FakeTrayIconApi api)

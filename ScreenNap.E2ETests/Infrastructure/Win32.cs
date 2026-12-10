@@ -40,6 +40,12 @@ internal static partial class Win32
     internal const ushort VK_0 = 0x30;
 
     internal const uint CURSOR_SHOWING = 0x00000001;
+    internal const uint CLR_INVALID = 0xFFFFFFFF;
+    // The control IDs of a message box's standard buttons
+    internal const int IDOK = 1;
+    internal const int IDYES = 6;
+    // The window was destroyed while it was being read
+    internal const int ERROR_INVALID_WINDOW_HANDLE = 1400;
 
     internal const uint NIM_DELETE = 0x00000002;
     internal const uint MONITOR_DEFAULTTOPRIMARY = 0x00000001;
@@ -65,7 +71,7 @@ internal static partial class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
 
-    [LibraryImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowThreadProcessId", SetLastError = true)]
     internal static partial uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     [LibraryImport("user32.dll", EntryPoint = "GetClassNameW", SetLastError = true)]
@@ -94,6 +100,9 @@ internal static partial class Win32
 
     [LibraryImport("user32.dll", EntryPoint = "GetMenuItemCount", SetLastError = true)]
     internal static partial int GetMenuItemCount(IntPtr hMenu);
+
+    // GetMenuState and GetMenuItemID return this when they fail
+    internal const uint MENU_CALL_FAILED = 0xFFFFFFFF;
 
     [LibraryImport("user32.dll", EntryPoint = "GetMenuItemID")]
     internal static partial uint GetMenuItemID(IntPtr hMenu, int nPos);

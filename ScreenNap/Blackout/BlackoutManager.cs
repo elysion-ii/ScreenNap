@@ -33,15 +33,18 @@ internal sealed class BlackoutManager
     {
         if (WindowOf(monitor) is { } existing)
         {
-            bool desiredRemoved = monitor.Identity is { } identity && _desired.Remove(identity);
-            if (existing.Destroy())
+            MonitorIdentity? identity = monitor.Identity;
+            bool desiredRemoved = identity is not null && _desired.Remove(identity);
+            if (existing.Destroy(out int error))
             {
                 Logger.Info($"Blackout toggled off: {monitor.FriendlyName} ({monitor.DevicePath})");
                 return;
             }
 
+            // The user's toggle is left undone (specification ERR-4, ERR-9)
+            Logger.Error($"DestroyWindow failed for blackout window {monitor.DevicePath}", error);
             if (desiredRemoved)
-                _desired.Add(monitor.Identity!.Value);
+                _desired.Add(identity!);
             _notifier.Notify(FailureNotices.BlackoutNotClosed(monitor.FriendlyName, _culture));
             return;
         }
@@ -70,9 +73,11 @@ internal sealed class BlackoutManager
         int remaining = 0;
         foreach (IBlackoutWindow window in _windows.ToList())
         {
-            if (window.Destroy())
+            if (window.Destroy(out int error))
                 continue;
 
+            // The user's Release All is left undone for this window (specification ERR-5, ERR-9)
+            Logger.Error($"DestroyWindow failed for blackout window {window.DevicePath} on Release All", error);
             remaining++;
             if (window.Identity is { } identity)
                 _desired.Add(identity);
@@ -89,21 +94,19 @@ internal sealed class BlackoutManager
     {
         _desired.Clear();
 
-        int remaining = 0;
         foreach (IBlackoutWindow window in _windows.ToList())
         {
-            if (!window.Destroy())
-                remaining++;
+            if (!window.Destroy(out int error))
+                Logger.Warn($"DestroyWindow failed for blackout window {window.DevicePath} at exit", error);
         }
-
-        if (remaining > 0)
-            Logger.Warn($"{remaining} blackout window(s) could not be closed at exit");
     }
 
     // Closes the blackouts of monitors that are gone, fits the others to their monitors'
-    // current bounds, and restores desired monitors that are present (specification DISP-2 to DISP-7)
-    internal void Reconcile(IReadOnlyList<MonitorInfo> currentMonitors)
+    // current bounds, and restores desired monitors that are present (specification DISP-2
+    // to DISP-8)
+    internal void Reconcile(MonitorEnumeration enumeration)
     {
+        IReadOnlyList<MonitorInfo> currentMonitors = enumeration.Monitors;
         Logger.Info($"Reconciling display change: {_desired.Count} desired, {currentMonitors.Count} monitors, {_windows.Count} live windows");
 
         foreach (IBlackoutWindow window in _windows.ToList())
@@ -115,9 +118,16 @@ internal sealed class BlackoutManager
                 continue;
             }
 
-            // A failed close is logged by the window and tried again at the next reconciliation
+            // Its monitor may be the one that could not be read (specification DISP-8)
+            if (!enumeration.IsCertain)
+            {
+                Logger.Info($"Keeping the blackout of {window.DevicePath}: the monitors could not all be read");
+                continue;
+            }
+
             Logger.Info($"Closing the blackout of a monitor no longer present: {window.DevicePath}");
-            window.Destroy();
+            if (!window.Destroy(out int error))
+                Logger.Warn($"DestroyWindow failed for blackout window {window.DevicePath}; the next reconciliation tries again", error);
         }
 
         int restored = 0;
@@ -148,6 +158,7 @@ internal sealed class BlackoutManager
             return false;
 
         window.OnDestroyed = OnBlackoutDestroyed;
+        window.OnDismissFailed = failed => _notifier.Notify(FailureNotices.BlackoutNotClosed(failed.FriendlyName, _culture));
         _windows.Add(window);
         return true;
     }

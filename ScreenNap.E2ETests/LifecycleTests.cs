@@ -99,7 +99,7 @@ public sealed class LifecycleTests
 
     [Fact]
     [Trait("Requirement", "TRAY-7")]
-    internal void Start_AnyScaling_DrawsTheTrayIconAtTheSmallIconSizeOfThePrimaryMonitor()
+    internal async Task Start_AnyScaling_DrawsTheTrayIconAtTheSmallIconSizeOfThePrimaryMonitor()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         int expected = app.Measure(() =>
@@ -110,13 +110,13 @@ public sealed class LifecycleTests
             return Win32.GetSystemMetricsForDpi(Win32.SM_CXSMICON, dpi);
         });
 
-        app.WaitForLog($"Tray icon size: {expected} pixels");
+        await app.WaitForLogAsync($"Tray icon size: {expected} pixels");
     }
 
     // What an elevated ScreenNap leaves to a ScreenNap without elevation: a lock it may not open
     [Fact]
     [Trait("Requirement", "LIFE-2")]
-    internal void Start_LockHeldThatCannotBeOpened_ShowsTheAlreadyRunningMessageInsteadOfFailing()
+    internal async Task Start_LockHeldThatCannotBeOpened_ShowsTheAlreadyRunningMessageInsteadOfFailing()
     {
         IntPtr securityDescriptor = DenyEveryone();
         IntPtr held;
@@ -138,7 +138,7 @@ public sealed class LifecycleTests
 
         try
         {
-            IReadOnlyList<string> log = StartAndCloseItsMessage();
+            IReadOnlyList<string> log = await StartAndCloseItsMessageAsync();
 
             Assert.DoesNotContain(log, line => line.Contains("[ERROR]", StringComparison.Ordinal));
             Assert.DoesNotContain(log, line => line.Contains("Application started", StringComparison.Ordinal));
@@ -152,7 +152,7 @@ public sealed class LifecycleTests
     [Fact]
     [Trait("Requirement", "LIFE-2")]
     [Trait("Requirement", "ERR-1")]
-    internal void Start_NameTakenByAnotherKindOfObject_ReportsAStartupFailure()
+    internal async Task Start_NameTakenByAnotherKindOfObject_ReportsAStartupFailure()
     {
         IntPtr squatter = Win32.CreateEventW(IntPtr.Zero, true, false, SingleInstanceMutex);
         if (squatter == IntPtr.Zero)
@@ -160,7 +160,7 @@ public sealed class LifecycleTests
 
         try
         {
-            IReadOnlyList<string> log = StartAndCloseItsMessage();
+            IReadOnlyList<string> log = await StartAndCloseItsMessageAsync();
 
             Assert.Contains(log, line => line.Contains("[ERROR] The single-instance check failed", StringComparison.Ordinal));
         }
@@ -174,7 +174,7 @@ public sealed class LifecycleTests
     [Trait("Requirement", "LIFE-5")]
     [Trait("Requirement", "LIFE-3")]
     [Trait("Requirement", "WIN-6")]
-    internal void CloseRequest_ToEveryWindow_ShutsDownNormallyWithoutLoggingAFailure()
+    internal async Task CloseRequest_ToEveryWindow_ShutsDownNormallyWithoutLoggingAFailure()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         app.Select(ScreenNapApp.MonitorCommandBase);
@@ -191,7 +191,7 @@ public sealed class LifecycleTests
         Assert.False(app.TrayIconExists());
         for (int digit = 0; digit <= 9; digit++)
             Assert.False(Keyboard.HotkeyIsHeldElsewhere(digit), $"Ctrl+Shift+Alt+{digit} is still held after the close");
-        List<string> shutdown = [.. app.LogLines().SkipWhile(line => !line.EndsWith("Application exiting", StringComparison.Ordinal))];
+        List<string> shutdown = [.. (await app.LogLinesAsync()).SkipWhile(line => !line.EndsWith(LogEntries.ApplicationExiting, StringComparison.Ordinal))];
         Assert.NotEmpty(shutdown);
         Assert.DoesNotContain(shutdown, line => line.Contains("[WARN]", StringComparison.Ordinal) || line.Contains("[ERROR]", StringComparison.Ordinal));
     }
@@ -200,7 +200,7 @@ public sealed class LifecycleTests
     [Trait("Requirement", "MENU-8")]
     [Trait("Requirement", "LIFE-3")]
     [Trait("Requirement", "INV-5")]
-    internal void Exit_WithABlackout_ReleasesEverythingScreenNapHeld()
+    internal async Task Exit_WithABlackout_ReleasesEverythingScreenNapHeld()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         app.Select(ScreenNapApp.MonitorCommandBase);
@@ -213,12 +213,12 @@ public sealed class LifecycleTests
         Assert.Empty(Desktop.VisibleTopLevelWindows(app.Process.Id));
         for (int digit = 0; digit <= 9; digit++)
             Assert.False(Keyboard.HotkeyIsHeldElsewhere(digit), $"Ctrl+Shift+Alt+{digit} is still held after exit");
-        Assert.Contains(app.LogLines(), line => line.EndsWith("Application exiting", StringComparison.Ordinal));
+        Assert.Contains(await app.LogLinesAsync(), line => line.EndsWith(LogEntries.ApplicationExiting, StringComparison.Ordinal));
     }
 
     [Fact]
     [Trait("Requirement", "TRAY-5")]
-    internal void TaskbarRecreated_IconGone_AddsTheIconAgain()
+    internal async Task TaskbarRecreated_IconGone_AddsTheIconAgain()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         app.RemoveTrayIcon();
@@ -227,7 +227,7 @@ public sealed class LifecycleTests
         app.SendTaskbarCreated();
 
         Wait.Until(app.TrayIconExists, TimeSpan.FromSeconds(10), "ScreenNap adds its tray icon again");
-        app.WaitForLog("Tray icon added after the taskbar was created");
+        await app.WaitForLogAsync("Tray icon added after the taskbar was created");
     }
 
     [Fact]
@@ -265,14 +265,12 @@ public sealed class LifecycleTests
     }
 
     // Starts ScreenNap, closes the message box it shows, and returns its log once it ends normally
-    private static IReadOnlyList<string> StartAndCloseItsMessage()
+    private static async Task<IReadOnlyList<string>> StartAndCloseItsMessageAsync(CancellationToken cancellationToken = default)
     {
         string logDirectory = TestAssets.CreateScratchDirectory();
         try
         {
-            var startInfo = new ProcessStartInfo(TestAssets.ScreenNapExe) { UseShellExecute = false };
-            startInfo.Environment["SCREENNAP_LOG_DIR"] = logDirectory;
-            using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("ScreenNap did not start");
+            using Process process = ScreenNapApp.Launch(logDirectory);
             try
             {
                 IntPtr messageBox = ScreenNapApp.WaitForMessageBox(process);
@@ -289,7 +287,7 @@ public sealed class LifecycleTests
                     process.Kill();
             }
 
-            return [.. Directory.GetFiles(logDirectory, "ScreenNap_*.log").SelectMany(File.ReadAllLines)];
+            return await ScreenNapApp.ReadLogAsync(logDirectory, cancellationToken);
         }
         finally
         {

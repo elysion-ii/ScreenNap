@@ -12,8 +12,9 @@ internal interface ITrayIconApi
     bool NotifyIcon(uint command, ref NOTIFYICONDATAW data);
 
     // The size in pixels Windows uses for small icons at the primary monitor's scaling; zero
-    // when the scaling cannot be read
-    int SmallIconSize();
+    // when the scaling cannot be read, with the HRESULT Windows reported for it, or zero when
+    // Windows reported none
+    int SmallIconSize(out int hresult);
 
     // The icon drawn at the size from the image IcoParser chooses; zero when it cannot be loaded
     IntPtr LoadIcon(string resourceFileName, int pixelSize);

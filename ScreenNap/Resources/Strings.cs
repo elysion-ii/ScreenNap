@@ -5,11 +5,9 @@ namespace ScreenNap.Resources;
 
 internal static class Strings
 {
-    private static ResourceManager? s_resourceManager;
+    internal const string ResourceBaseName = "ScreenNap.Resources.Strings";
 
-    private static ResourceManager ResourceManager =>
-        s_resourceManager ??= new ResourceManager("ScreenNap.Resources.Strings",
-            typeof(Strings).Assembly);
+    private static readonly ResourceManager s_resourceManager = new(ResourceBaseName, typeof(Strings).Assembly);
 
     internal static string MenuReleaseAll(CultureInfo culture) => Lookup(nameof(MenuReleaseAll), culture);
 
@@ -45,5 +43,11 @@ internal static class Strings
 
     internal static string NotifyOverlaysNotCreated(CultureInfo culture) => Lookup(nameof(NotifyOverlaysNotCreated), culture);
 
-    private static string Lookup(string key, CultureInfo culture) => LocalizedText.Lookup(ResourceManager, key, culture);
+    internal static string MenuMonitorsUnreadable(CultureInfo culture) => Lookup(nameof(MenuMonitorsUnreadable), culture);
+
+    internal static string NotifyMonitorsUnreadable(CultureInfo culture) => Lookup(nameof(NotifyMonitorsUnreadable), culture);
+
+    internal static string NotifyMenuNotOpened(CultureInfo culture) => Lookup(nameof(NotifyMenuNotOpened), culture);
+
+    private static string Lookup(string key, CultureInfo culture) => LocalizedText.Lookup(s_resourceManager, key, culture);
 }

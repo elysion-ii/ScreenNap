@@ -50,6 +50,78 @@ internal static class Keyboard
             => Send([Key(digitKey, true), Key(Win32.VK_MENU, true), Key(Win32.VK_SHIFT, true), Key(Win32.VK_CONTROL, true)]);
     }
 
+    // Takes the digit's hotkey for the test, as another application holding it does, until released
+    internal static TakenHotkey TakeHotkey(int digit, int id) => TakenHotkey.Take(digit, id);
+
+    // A hotkey taken without a window belongs to the thread that took it, and only that thread
+    // can release it; a test's own thread can change at every await, so a thread of its own
+    // takes the hotkey and holds it until the release
+    internal sealed class TakenHotkey : IDisposable
+    {
+        private readonly Thread _owner;
+        private readonly ManualResetEventSlim _registered = new();
+        private readonly ManualResetEventSlim _releaseRequested = new();
+        private int _registrationError;
+        private int _releaseError;
+        private bool _released;
+
+        private TakenHotkey(int digit, int id)
+        {
+            _owner = new Thread(() =>
+            {
+                if (!Win32.RegisterHotKey(IntPtr.Zero, id, HotkeyModifiers, (uint)(Win32.VK_0 + digit)))
+                {
+                    _registrationError = Marshal.GetLastWin32Error();
+                    _registered.Set();
+                    return;
+                }
+                _registered.Set();
+                _releaseRequested.Wait();
+                if (!Win32.UnregisterHotKey(IntPtr.Zero, id))
+                    _releaseError = Marshal.GetLastWin32Error();
+            })
+            { IsBackground = true };
+        }
+
+        internal static TakenHotkey Take(int digit, int id)
+        {
+            var taken = new TakenHotkey(digit, id);
+            taken._owner.Start();
+            taken._registered.Wait();
+            if (taken._registrationError == 0)
+                return taken;
+
+            int error = taken._registrationError;
+            taken._owner.Join();
+            taken.DisposeEvents();
+            throw new InvalidOperationException($"The test could not take Ctrl+Shift+Alt+{digit} (Win32 error: {error})");
+        }
+
+        // False when Windows does not release it
+        internal bool Release()
+        {
+            if (!_released)
+            {
+                _released = true;
+                _releaseRequested.Set();
+                _owner.Join();
+            }
+            return _releaseError == 0;
+        }
+
+        public void Dispose()
+        {
+            _ = Release();
+            DisposeEvents();
+        }
+
+        private void DisposeEvents()
+        {
+            _registered.Dispose();
+            _releaseRequested.Dispose();
+        }
+    }
+
     // A hotkey another process holds cannot be registered again; registering and releasing it probes that
     internal static bool HotkeyIsHeldElsewhere(int digit)
     {

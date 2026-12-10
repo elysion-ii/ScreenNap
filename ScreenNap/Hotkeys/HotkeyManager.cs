@@ -3,19 +3,16 @@ using ScreenNap.Blackout;
 using ScreenNap.Identify;
 using ScreenNap.Logging;
 using ScreenNap.Monitors;
-using ScreenNap.Native;
 using ScreenNap.Notifications;
 
 namespace ScreenNap.Hotkeys;
 
 internal sealed class HotkeyManager
 {
-    private const uint Modifiers = WindowStyles.MOD_CONTROL | WindowStyles.MOD_SHIFT | WindowStyles.MOD_ALT | WindowStyles.MOD_NOREPEAT;
-
     private readonly BlackoutManager _manager;
     private readonly MonitorIdentifier _identifier;
     private readonly IUserNotifier _notifier;
-    private readonly Func<IReadOnlyList<MonitorInfo>> _enumerateMonitors;
+    private readonly Func<MonitorEnumeration> _enumerateMonitors;
     private readonly IHotkeyApi _api;
     private readonly CultureInfo _culture;
     private readonly List<int> _registeredIds = [];
@@ -25,7 +22,7 @@ internal sealed class HotkeyManager
         BlackoutManager manager,
         MonitorIdentifier identifier,
         IUserNotifier notifier,
-        Func<IReadOnlyList<MonitorInfo>> enumerateMonitors,
+        Func<MonitorEnumeration> enumerateMonitors,
         IHotkeyApi api,
         CultureInfo culture)
     {
@@ -81,17 +78,27 @@ internal sealed class HotkeyManager
             return;
         }
 
-        if (action.Kind != HotkeyActionKind.ToggleMonitor)
+        if (action.MonitorIndex is not { } monitorIndex)
             return;
 
-        IReadOnlyList<MonitorInfo> monitors = _enumerateMonitors();
-        if (action.MonitorIndex < monitors.Count)
-            _manager.Toggle(monitors[action.MonitorIndex]);
+        // In an incomplete reading the number may name another monitor, and a monitor of
+        // unknown identity may already be blacked out (specification HK-2, ERR-13)
+        MonitorEnumeration enumeration = _enumerateMonitors();
+        IReadOnlyList<MonitorInfo> monitors = enumeration.Monitors;
+        if (!enumeration.IsComplete || (monitorIndex < monitors.Count && monitors[monitorIndex].IdentityUnknown))
+        {
+            Logger.Error($"Hotkey {HotkeyInterpreter.CombinationFor(HotkeyInterpreter.DigitFor(hotkeyId))} ignored: the monitors could not be read reliably");
+            _notifier.Notify(FailureNotices.MonitorsUnreadable(_culture));
+            return;
+        }
+
+        if (monitorIndex < monitors.Count)
+            _manager.Toggle(monitors[monitorIndex]);
     }
 
     private bool TryRegister(IntPtr hwnd, int id)
     {
-        if (!_api.RegisterHotKey(hwnd, id, Modifiers, HotkeyInterpreter.VirtualKeyFor(id)))
+        if (!_api.RegisterHotKey(hwnd, id, HotkeyInterpreter.Modifiers, HotkeyInterpreter.VirtualKeyFor(id)))
         {
             Logger.Warn($"Failed to register hotkey {HotkeyInterpreter.CombinationFor(HotkeyInterpreter.DigitFor(id))}", _api.LastError);
             return false;

@@ -36,12 +36,8 @@ PrivilegesRequired=lowest
 ; nothing and exits non-zero. Setup restarts only applications that registered with
 ; RegisterApplicationRestart, which ScreenNap does not, so ScreenNap is not started
 ; again after an update. It is the default value, and is stated here so the intent
-; survives an edit of this file.
-;
-; AppMutex is deliberately NOT declared. AppMutex blocks at startup, before the
-; Restart Manager page is reached, which would downgrade an update from "closed
-; automatically" to "close it yourself and start over". It also cannot be limited
-; to uninstall, which is the path that actually needs it.
+; survives an edit of this file. No AppMutex is declared: it would stop an update before
+; this page (docs/adr/0006-close-a-running-screennap-through-the-restart-manager.md).
 CloseApplications=yes
 
 [Languages]
@@ -68,10 +64,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch ScreenNap"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; ScreenNap's own logs in the default log directory: once ScreenNap is gone, no retention
-; deletes them (specification DIST-6, LOG-7). Other files there, and a directory named by
-; SCREENNAP_LOG_DIR, are left alone.
-Type: files; Name: "{localappdata}\ScreenNap\Logs\ScreenNap_*.log"
+; The default log directory and its parent, once DeleteOwnLogFiles in [Code] has removed
+; ScreenNap's own logs from it and nothing else is left (specification DIST-6). A directory
+; named by SCREENNAP_LOG_DIR is left alone.
 Type: dirifempty; Name: "{localappdata}\ScreenNap\Logs"
 Type: dirifempty; Name: "{localappdata}\ScreenNap"
 
@@ -239,6 +234,60 @@ begin
   Result := CountRunningProcesses <= 0;
 end;
 
+// ScreenNap's own log files are exactly ScreenNap_, eight digits, and .log (specification
+// LOG-3); a wildcard cannot say "digits", so the name is checked here.
+function IsOwnLogFileName(const Name: String): Boolean;
+var
+  Index: Integer;
+begin
+  Result := (Length(Name) = 22) and
+    (CompareText(Copy(Name, 1, 10), 'ScreenNap_') = 0) and
+    (CompareText(Copy(Name, 19, 4), '.log') = 0);
+  if not Result then
+    Exit;
+  for Index := 11 to 18 do
+    if (Name[Index] < '0') or (Name[Index] > '9') then
+    begin
+      Result := False;
+      Exit;
+    end;
+end;
+
+// Once ScreenNap is gone no retention deletes its logs, so the uninstaller does; any other
+// file in the directory is left alone (specification DIST-6). The names are collected before
+// any is deleted, so the search never runs over a directory that changes under it.
+procedure DeleteOwnLogFiles(const Directory: String);
+var
+  FindRec: TFindRec;
+  Names: TArrayOfString;
+  Index: Integer;
+begin
+  SetArrayLength(Names, 0);
+  if FindFirst(AddBackslash(Directory) + 'ScreenNap_*.log', FindRec) then
+  try
+    repeat
+      if ((FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0) and IsOwnLogFileName(FindRec.Name) then
+      begin
+        SetArrayLength(Names, GetArrayLength(Names) + 1);
+        Names[GetArrayLength(Names) - 1] := FindRec.Name;
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+
+  for Index := 0 to GetArrayLength(Names) - 1 do
+    if not DeleteFile(AddBackslash(Directory) + Names[Index]) then
+      Log('Could not delete the log file ' + Names[Index]);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  // usUninstall comes before the [UninstallDelete] entries, which then remove the emptied directory
+  if CurUninstallStep = usUninstall then
+    DeleteOwnLogFiles(ExpandConstant('{localappdata}\ScreenNap\Logs'));
+end;
+
 function InitializeUninstall(): Boolean;
 var
   ButtonLabels: TArrayOfString;
@@ -258,9 +307,9 @@ begin
   CloseAttemptFailed := False;
 
   repeat
-    // A negative count means the Restart Manager could not answer. The uninstall
-    // is not blocked on a check that failed to run: it proceeds as it did before
-    // this check existed.
+    // A negative count means the Restart Manager could not answer. A check that
+    // failed to run never keeps the user from uninstalling (docs/rules/client.md;
+    // specification DIST-7).
     if CountRunningProcesses <= 0 then
       Exit;
 

@@ -7,16 +7,16 @@ namespace ScreenNap.Tests.Hotkeys;
 public sealed class HotkeyInterpreterTests
 {
     [Theory]
-    [InlineData(3009, HotkeyActionKind.Identify, -1)]
-    [InlineData(3000, HotkeyActionKind.ToggleMonitor, 0)]
-    [InlineData(3008, HotkeyActionKind.ToggleMonitor, 8)]
-    [InlineData(2999, HotkeyActionKind.None, -1)]
-    [InlineData(3010, HotkeyActionKind.None, -1)]
-    [InlineData(5000, HotkeyActionKind.None, -1)]
+    [InlineData(HotkeyInterpreter.IdentifyHotkeyId, HotkeyActionKind.Identify, null)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase, HotkeyActionKind.ToggleMonitor, 0)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase + 8, HotkeyActionKind.ToggleMonitor, 8)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase - 1, HotkeyActionKind.None, null)]
+    [InlineData(HotkeyInterpreter.IdentifyHotkeyId + 1, HotkeyActionKind.None, null)]
+    [InlineData(int.MaxValue, HotkeyActionKind.None, null)]
     [Trait("Requirement", "HK-2")]
     [Trait("Requirement", "HK-3")]
     [Trait("Requirement", "MON-2")]
-    internal void Interpret_AnyHotkeyId_MapsToAction(int id, HotkeyActionKind expectedKind, int expectedIndex)
+    internal void Interpret_AnyHotkeyId_MapsToAction(int id, HotkeyActionKind expectedKind, int? expectedIndex)
     {
         HotkeyAction action = HotkeyInterpreter.Interpret(id);
 
@@ -41,9 +41,9 @@ public sealed class HotkeyInterpreterTests
     [Theory]
     [Trait("Requirement", "HK-1")]
     [Trait("Requirement", "HK-3")]
-    [InlineData(3000, 1, 0x31u)]
-    [InlineData(3008, 9, 0x39u)]
-    [InlineData(3009, 0, 0x30u)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase, 1, 0x31u)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase + 8, 9, 0x39u)]
+    [InlineData(HotkeyInterpreter.IdentifyHotkeyId, 0, 0x30u)]
     internal void DigitAndVirtualKeyFor_AnyHotkeyId_NameItsDigitKey(int id, int expectedDigit, uint expectedVirtualKey)
     {
         Assert.Equal(expectedDigit, HotkeyInterpreter.DigitFor(id));
@@ -60,13 +60,13 @@ public sealed class HotkeyInterpreterTests
 
     [Theory]
     [Trait("Requirement", "HK-5")]
-    [InlineData(null, 3001, false, false)]
-    [InlineData(3000, 3000, true, false)]
-    [InlineData(3000, 3001, false, false)]
-    [InlineData(3000, 3001, true, true)]
-    [InlineData(3001, 3000, true, true)]
-    [InlineData(3000, 3009, true, true)]
-    [InlineData(3009, 3000, true, true)]
+    [InlineData(null, HotkeyInterpreter.MonitorHotkeyIdBase + 1, false, false)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase, HotkeyInterpreter.MonitorHotkeyIdBase, true, false)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase, HotkeyInterpreter.MonitorHotkeyIdBase + 1, false, false)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase, HotkeyInterpreter.MonitorHotkeyIdBase + 1, true, true)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase + 1, HotkeyInterpreter.MonitorHotkeyIdBase, true, true)]
+    [InlineData(HotkeyInterpreter.MonitorHotkeyIdBase, HotkeyInterpreter.IdentifyHotkeyId, true, true)]
+    [InlineData(HotkeyInterpreter.IdentifyHotkeyId, HotkeyInterpreter.MonitorHotkeyIdBase, true, true)]
     internal void IsChordedPress_AnyHeldState_IgnoresOnlyAnotherDigitWhileTheFirstIsHeld(int? lastActed, int pressed, bool lastActedKeyHeld, bool expected)
     {
         Assert.Equal(expected, HotkeyInterpreter.IsChordedPress(lastActed, pressed, lastActedKeyHeld));

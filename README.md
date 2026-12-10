@@ -70,8 +70,8 @@ Log files are written to `%LocalAppData%\ScreenNap\Logs\` with daily rotation an
 | Level | Description |
 |-------|-------------|
 | INFO | Application lifecycle, blackout events, monitor enumeration |
-| WARN | Failures ScreenNap continues after (e.g., a hotkey another application holds, a rejected `SCREENNAP_LOG_DIR`, a Win32 call that failed) |
-| ERROR | Critical P/Invoke failures with Win32 error codes |
+| WARN | Failures ScreenNap works around and continues after (e.g., a hotkey another application holds, a rejected `SCREENNAP_LOG_DIR`) |
+| ERROR | Failures that leave something you asked for undone, the ones a notification or message box tells you about (e.g., a blackout that cannot be created or released) |
 
 ### Adding a Language
 

@@ -20,13 +20,18 @@ internal static class TestAssets
         typeof(TestAssets).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? throw new InvalidOperationException("The test assembly carries no informational version");
 
-    internal static void RequireNoRunningScreenNap()
+    internal static bool ScreenNapIsRunning()
     {
         Process[] running = Process.GetProcessesByName("ScreenNap");
         foreach (Process process in running)
             process.Dispose();
-        if (running.Length > 0)
-            throw new InvalidOperationException("ScreenNap is already running. Exit the resident ScreenNap before running the end-to-end tests (docs/adr/0003-end-to-end-tests-drive-the-built-application.md).");
+        return running.Length > 0;
+    }
+
+    internal static void RequireNoRunningScreenNap()
+    {
+        if (ScreenNapIsRunning())
+            throw new InvalidOperationException("ScreenNap is already running. Exit the resident ScreenNap before running the end-to-end tests (docs/adr/0007-end-to-end-tests-drive-the-built-application.md).");
     }
 
     internal static string CreateScratchDirectory()

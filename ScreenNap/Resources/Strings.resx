@@ -90,4 +90,13 @@
   <data name="NotifyOverlaysNotCreated" xml:space="preserve">
     <value>Could not show the identification number on monitor {0}.</value>
   </data>
+  <data name="MenuMonitorsUnreadable" xml:space="preserve">
+    <value>Some monitors could not be read. Open this menu again.</value>
+  </data>
+  <data name="NotifyMonitorsUnreadable" xml:space="preserve">
+    <value>ScreenNap cannot read the monitors right now. Try again in a moment.</value>
+  </data>
+  <data name="NotifyMenuNotOpened" xml:space="preserve">
+    <value>The menu could not be opened. Click the tray icon again.</value>
+  </data>
 </root>

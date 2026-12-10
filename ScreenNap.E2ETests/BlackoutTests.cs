@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using ScreenNap.E2ETests.Infrastructure;
 using Xunit;
@@ -8,6 +9,8 @@ public sealed class BlackoutTests
 {
     private const uint Black = 0x00000000;
     private static readonly TimeSpan s_paintTimeout = TimeSpan.FromSeconds(5);
+    // How long the cursor stays visible over an idle blackout (specification WIN-5)
+    private static readonly TimeSpan s_cursorIdle = TimeSpan.FromSeconds(10);
 
     public BlackoutTests() => TestAssets.RequireNoRunningScreenNap();
 
@@ -19,7 +22,7 @@ public sealed class BlackoutTests
     [Trait("Requirement", "NFR-3")]
     [Trait("Requirement", "INV-1")]
     [Trait("Requirement", "LOG-6")]
-    internal void SelectMonitor_Inactive_CoversItInBlackWithoutTakingFocus()
+    internal async Task SelectMonitor_Inactive_CoversItInBlackWithoutTakingFocus()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         IReadOnlyList<RECT> monitorsBefore = app.Monitors();
@@ -42,13 +45,13 @@ public sealed class BlackoutTests
             s_paintTimeout,
             "the monitor's bottom-left pixel, where a taskbar sits, is black");
         Assert.Equal(monitorsBefore, app.Monitors());
-        app.WaitForLog("Blackout toggled on");
+        await app.WaitForLogAsync(LogEntries.BlackoutToggledOn);
     }
 
     [Fact]
     [Trait("Requirement", "BLK-2")]
     [Trait("Requirement", "LOG-6")]
-    internal void SelectMonitor_Active_RemovesItsBlackout()
+    internal async Task SelectMonitor_Active_RemovesItsBlackout()
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         app.Select(ScreenNapApp.MonitorCommandBase);
@@ -57,7 +60,7 @@ public sealed class BlackoutTests
         app.Select(ScreenNapApp.MonitorCommandBase);
 
         app.WaitForBlackoutCount(0);
-        app.WaitForLog("Blackout toggled off");
+        await app.WaitForLogAsync(LogEntries.BlackoutToggledOff);
     }
 
     [Fact]
@@ -139,7 +142,7 @@ public sealed class BlackoutTests
     [Trait("Requirement", "INV-4")]
     [InlineData(Win32.WM_RBUTTONUP)]
     [InlineData(Win32.WM_LBUTTONDBLCLK)]
-    internal void MouseDismissal_OnTheBlackout_ClosesItAndClearsTheDesiredState(uint mouseMessage)
+    internal async Task MouseDismissal_OnTheBlackout_ClosesItAndClearsTheDesiredState(uint mouseMessage)
     {
         using ScreenNapApp app = ScreenNapApp.Start();
         app.Select(ScreenNapApp.MonitorCommandBase);
@@ -149,10 +152,12 @@ public sealed class BlackoutTests
             throw new InvalidOperationException($"PostMessageW failed (Win32 error: {Marshal.GetLastWin32Error()})");
         app.WaitForBlackoutCount(0);
         app.Post(Win32.WM_DISPLAYCHANGE, 0, 0);
-        app.WaitForLog("Display configuration changed (debounced)");
+        await app.WaitForLogAsync(LogEntries.DisplayChangeDebounced);
+        // The entry is written before the reconciliation; the menu opens only after it
+        app.OpenMenu();
 
         Assert.Empty(app.BlackoutWindows());
-        app.WaitForLog("Blackout window destroyed");
+        await app.WaitForLogAsync("Blackout window destroyed");
     }
 
     [Fact]
@@ -186,9 +191,11 @@ public sealed class BlackoutTests
         int centerX = monitor.Left + monitor.Width / 2;
         int centerY = monitor.Top + monitor.Height / 2;
         app.Measure(() => Desktop.MoveCursor(centerX, centerY));
+        Stopwatch still = Stopwatch.StartNew();
 
         Assert.False(Desktop.CursorIsHidden());
         Wait.Until(Desktop.CursorIsHidden, TimeSpan.FromSeconds(15), "the cursor hides over the idle blackout");
+        Assert.True(still.Elapsed >= s_cursorIdle, $"The cursor hid after {still.Elapsed.TotalSeconds:0.0}s, before {s_cursorIdle.TotalSeconds:0}s");
         app.Measure(() => Desktop.MoveCursor(centerX + 10, centerY + 10));
         Wait.Until(() => !Desktop.CursorIsHidden(), TimeSpan.FromSeconds(5), "the cursor shows again after it moves");
     }

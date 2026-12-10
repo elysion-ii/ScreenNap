@@ -90,4 +90,13 @@
   <data name="NotifyOverlaysNotCreated" xml:space="preserve">
     <value>モニター {0} に識別番号を表示できませんでした。</value>
   </data>
+  <data name="MenuMonitorsUnreadable" xml:space="preserve">
+    <value>一部のモニターを読み取れませんでした。メニューを開き直してください。</value>
+  </data>
+  <data name="NotifyMonitorsUnreadable" xml:space="preserve">
+    <value>現在モニターを読み取れません。しばらくしてからもう一度操作してください。</value>
+  </data>
+  <data name="NotifyMenuNotOpened" xml:space="preserve">
+    <value>メニューを開けませんでした。トレイアイコンをもう一度クリックしてください。</value>
+  </data>
 </root>

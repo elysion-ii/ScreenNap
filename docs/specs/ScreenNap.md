@@ -9,8 +9,10 @@ This document specifies the externally observable behavior of ScreenNap.
 
 ## Baseline and Precedence
 
-Behavior changes follow the repository's spec-first workflow. For table-driven decisions
-already covered by tests, precedence is tests, then this document, then implementation.
+Behavior changes follow the repository's spec-first workflow. This document states the
+behavior intended; what ScreenNap currently does is what its code does, as its tests
+verify. Where the code diverges from a requirement here, the divergence is resolved as
+`docs/rules/documentation.md` (Source of Truth) states.
 
 Every requirement is a heading that begins with its ID. A heading without an ID groups
 requirements and states none itself. The tests that verify a requirement name its ID.
@@ -202,7 +204,9 @@ header, counts as an EDID that cannot be read. The serial-number text is the fir
 serial-number descriptor's text, read as ASCII up to its line-feed terminator, with
 surrounding white space removed; an empty text counts as no text.
 
-Decision owner: `developer`. Reason: the reasons are in
+Decision owner: `developer`. Reason: two monitors of the same model must be told apart,
+and a monitor that carries a serial number keeps its pending restoration when it moves to
+another connection; the alternatives weighed are in
 `docs/adr/0005-monitor-identity-by-serial-number-or-connection.md`. Bytes that are not an
 EDID identify nothing, so the connection identifies that monitor; the text rules follow
 the EDID standard's descriptor layout, so the same monitor yields the same text every

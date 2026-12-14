@@ -23,7 +23,7 @@ Assign each test to the first layer in the table below whose condition matches w
 
 - **No dependence on ambient uncontrolled state**: tests never depend on state outside the test run's control (anything the test run or the repository's setup prerequisites did not establish) — e.g., machine locale/culture, wall-clock time, time zone, ambient environment variables, external files, pre-existing database contents, or third-party networks — even if current behavior happens not to vary. Scratch directories created by the test run and locally started or configured test services/databases are under test control.
 - **Inject environment inputs explicitly**: supply time, locale, and configuration explicitly — directly as arguments in unit/boundary tests, or via launched-process configuration/environment in end-to-end tests. Where an end-to-end test cannot control an ambient input, verify behavior dependent on that input in unit or boundary tests instead, and assert only ambient-independent outcomes in end-to-end tests.
-- **Never call external third-party services**: tests never contact live external services (including free sandboxes) whose availability, state, and rate limits lie outside test control; substitute boundary interfaces with in-process doubles in unit tests, and point the code or built application at locally started test instances or local wire-protocol test stubs/servers created by the test run in boundary and end-to-end tests.
+- **Never call external third-party services**: tests never contact live external services (including free sandboxes); substitute boundary interfaces with in-process doubles in unit tests, and point the code or built application at locally started test instances or local wire-protocol test stubs/servers created by the test run in boundary and end-to-end tests.
 
 ## Self-Sufficient Test Data
 
@@ -35,24 +35,24 @@ Assign each test to the first layer in the table below whose condition matches w
 ## Table-Driven Tests
 
 - **Parameterize input-to-output checks**: express specifications mapping inputs to outputs as parameterized data tables rather than duplicating near-identical test methods.
-- **Systematic row order**: order test rows consistently from degenerate and minimal inputs through representative main cases to boundary and invalid cases (e.g., null/none → empty → minimal valid → representative main cases → boundary and invalid cases) so missing edge cases stand out at a glance.
-- **Self-describing cases**: write inputs and case labels clearly so the test table itself documents the specification.
+- **Systematic row order**: order test rows consistently from degenerate and minimal inputs through representative main cases to boundary and invalid cases (e.g., null/none → empty → minimal valid → representative main cases → boundary and invalid cases).
+- **Self-describing cases**: write inputs and case labels that name each row's condition and expected outcome, so the table reads as the list of specified cases.
 
 ## Tests Accompany the Change
 
-- **Test new or modified decisions**: every change adding a decision or altering its conditions, thresholds, or outcomes includes tests pinning the changed outcomes so regressions are caught automatically.
-- **Reproduce defects first**: every defect fix adds an automated test failing before the fix and passing after it so the bug cannot regress silently.
+- **Test new or modified decisions**: every change adding a decision or altering its conditions, thresholds, or outcomes includes tests pinning the changed outcomes.
+- **Reproduce defects first**: every defect fix adds an automated test failing before the fix and passing after it.
 - **Test new or modified requirements**: every change adding or editing a specification requirement adds its verifying tests (`Requirement Coverage`).
 - **Retrofitting IDs brings tests**: adding a requirement ID to an existing un-IDed requirement brings full verifying coverage and decision input-case tests in the same change.
 
 ## Boundary Tests
 
-- **Exercise the real boundary**: code speaking to a database query, serialized partner file format, or wire protocol must be tested across that real boundary using test-created instances (e.g., querying a real migrated test database, round-tripping serialized output through a parser); mocking the boundary leaves query syntax, schema alignment, and serialization unverified. A test at any layer (including end-to-end) traversing that real boundary satisfies this rule.
-- **Build test stores from repository definitions**: construct test databases solely from the repository's own migrations or schema definitions, never from copied backups or live environments.
+- **Exercise the real boundary**: code speaking to a database query, serialized partner file format, or wire protocol must be tested across that real boundary using test-created instances (e.g., querying a real migrated test database, round-tripping serialized output through a parser), never a mock of the boundary. A test at any layer (including end-to-end) traversing that real boundary satisfies this rule.
+- **Build test stores from repository definitions**: construct test databases solely from versioned schema definitions — the repository's own migrations or schema definitions, or, for a schema another repository owns (`db.md` Schema Ownership, when present), the owning repository's definitions — never from copied backups or live environments.
 
 ## End-to-End Tests
 
-- **Drive the built artifact from outside**: launch the actual built application in its own process and interact solely through its external entry points or execution boundaries, with zero test-only code paths, conditional branches, or test-only settings inside the application (copying build outputs into an isolated test directory with test configuration still exercises the built application).
+- **Drive the built artifact from outside**: launch the actual built application in its own process and interact solely through its external entry points or execution boundaries, with zero test-only code paths, conditional branches, or test-only settings inside the application — a test-only setting being a setting key that exists only for tests; test values for the application's ordinary settings are allowed (copying build outputs into an isolated test directory with test configuration still exercises the built application).
 - **Isolated test-owned environment**: point the application via configuration (`configuration.md`, when present) or command-line options exclusively at databases, directories, and stub services created by the test run.
 - **Assert the durable outcome**: verify where the effect landed (stored row, output file, visible UI transition), not solely an acknowledgment message; inspecting output files or test database state directly is permitted.
 - **Condition-based waits**: wait for an observable state condition (window visible, row written, port open) up to an explicit timeout — never fixed sleep delays.

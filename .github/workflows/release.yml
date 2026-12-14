@@ -38,11 +38,14 @@ jobs:
 
       # The release notes are this version's CHANGELOG.md section, read by the same script
       # that gated the installer build, so the published notes and the changelog never drift
-      # apart.
+      # apart. The tag name reaches the script as data through the environment, never as part
+      # of the script's text.
       - name: Extract release notes
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          $version = '${{ github.ref_name }}'.TrimStart('v')
+          $version = $env:RELEASE_TAG.TrimStart('v')
           ./build/ReleaseNotes.ps1 -Version $version -OutFile release-notes.md
 
       - name: Create Release

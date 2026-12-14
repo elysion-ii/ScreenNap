@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "printf '%s\\n\\n' 'MANDATORY: Before you answer, plan, or run any other tool this session, read EVERY file below IN FULL using your file-reading tool. Do not do anything else until all are read:'; find docs/rules -type f 2>/dev/null | sort",
+            "command": "printf '%s\\n\\n' 'MANDATORY: Before you answer, plan, or run any other tool this session, read EVERY file below IN FULL using your file-reading tool. Do not do anything else until all are read:'; if [ -d docs/rules ]; then find docs/rules -type f ! -name '*.rationale.md' | sort; printf '\\n%s\\n' 'Each rule file above has a paired <name>.rationale.md holding the reasons for its rules. Do not read those now: read one when its reason is needed, as docs/rules/standard.md (How to Use These Rules, Required reading) describes.'; fi",
             "statusMessage": "Loading project rules"
           }
         ]

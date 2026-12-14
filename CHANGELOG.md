@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-14
+
+### Changed
+- Converged the repository onto dev-standards v6.0.0: every rule file carries the reasons for its rules in a paired rationale file, which the agent harnesses read only when a reason is needed
+- The release workflow passes the tag name to the release-notes script as data, never as part of the script's text
+- The README and CONTRIBUTING guide now say that a new language starts with the specification and its tests
+
+### Fixed
+- When a monitor's EDID cannot be read, the log entry now names the failure's error code as well as its type
+
 ## [1.9.0] - 2026-12-10
 
 ### Changed

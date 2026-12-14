@@ -75,7 +75,7 @@ Log files are written to `%LocalAppData%\ScreenNap\Logs\` with daily rotation an
 
 ### Adding a Language
 
-Create `ScreenNap/Resources/Strings.xx.resx` (where `xx` is the language code, e.g., `fr`, `de`, `ko`) with translated strings. No code changes required — .NET picks the resource file automatically based on the OS language setting.
+ScreenNap ships English and Japanese, and every other Windows display language receives English (`docs/specs/ScreenNap.md`, L10N-1 and L10N-2). A new language therefore starts in the specification: add it to L10N-1 and update the tests that pin which language each culture receives (`ScreenNap.Tests/Resources/StringsTests.cs`), then create `ScreenNap/Resources/Strings.xx.resx` (where `xx` is the language code, e.g., `fr`, `de`, `ko`) with every key of `Strings.resx` translated. No code changes are required — .NET picks the resource file automatically based on the Windows display language.
 
 ## Technology
 

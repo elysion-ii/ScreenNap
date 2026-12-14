@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "printf '%s\\n\\n' 'MANDATORY: Before you answer, plan, or run any other tool this session, read EVERY file below IN FULL using your file-reading tool. Do not do anything else until all are read:'; find docs/rules -type f 2>/dev/null | sort",
-            "commandWindows": "Write-Output 'MANDATORY: Before you answer, plan, or run any other tool this session, read EVERY file below IN FULL using your file-reading tool. Do not do anything else until all are read:'; Write-Output ''; if (Test-Path docs/rules) { Get-ChildItem -Recurse -File docs/rules | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($PWD.Path.Length + 1).Replace([char]92,'/') } }",
+            "command": "printf '%s\\n\\n' 'MANDATORY: Before you answer, plan, or run any other tool this session, read EVERY file below IN FULL using your file-reading tool. Do not do anything else until all are read:'; if [ -d docs/rules ]; then find docs/rules -type f ! -name '*.rationale.md' | sort; printf '\\n%s\\n' 'Each rule file above has a paired <name>.rationale.md holding the reasons for its rules. Do not read those now: read one when its reason is needed, as docs/rules/standard.md (How to Use These Rules, Required reading) describes.'; fi",
+            "commandWindows": "Write-Output 'MANDATORY: Before you answer, plan, or run any other tool this session, read EVERY file below IN FULL using your file-reading tool. Do not do anything else until all are read:'; Write-Output ''; if (Test-Path docs/rules) { Get-ChildItem -Recurse -File docs/rules | Where-Object { $_.Name -notlike '*.rationale.md' } | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($PWD.Path.Length + 1).Replace([char]92,'/') }; Write-Output ''; Write-Output 'Each rule file above has a paired <name>.rationale.md holding the reasons for its rules. Do not read those now: read one when its reason is needed, as docs/rules/standard.md (How to Use These Rules, Required reading) describes.' }",
             "timeout": 10,
             "statusMessage": "Loading project rules"
           }

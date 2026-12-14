@@ -28,7 +28,7 @@ that entire rule as **AUDIT** until added.
 Refines `dotnet.md` (VISIBILITY) for WPF and WinUI 3 XAML types where generated partials must match code-behind modifiers (`CS0262`):
 
 - **WPF**: set `x:ClassModifier="internal"` on `App.xaml` and every XAML root declaring `x:Class` (e.g., windows, `UserControl`, `Page`, and code-behind `ResourceDictionary`) to match `internal partial class` in the code-behind; keep a `public` parameterless constructor on any XAML root instantiated directly by XAML `Activator.CreateInstance` (e.g., `StartupUri`).
-- **WinUI 3**: keep non-`App` XAML code-behinds (e.g., windows, `UserControl`, `Page`, and code-behind `ResourceDictionary`) `internal partial class`, and keep `App` `public` with `[SuppressMessage]` for `CA1515` because XAML compilation generates `public partial class App` in `XamlTypeInfo.g.cs` without supporting `x:ClassModifier`; never set `NoTypeInfoCodeGen` to bypass this, as XAML type resolution depends on generated type info.
+- **WinUI 3**: keep non-`App` XAML code-behinds (e.g., windows, `UserControl`, `Page`, and code-behind `ResourceDictionary`) `internal partial class`, and keep `App` `public` with `[SuppressMessage]` for `CA1515` (XAML compilation generates `public partial class App` in `XamlTypeInfo.g.cs` and does not support `x:ClassModifier`); never set `NoTypeInfoCodeGen` to bypass this.
 
 ## VIRTUALIZATION: List Virtualization
 
@@ -40,6 +40,6 @@ Implements `client.md` (Responsive UI for Large Lists) in WPF and WinUI 3:
 
 Implements `client.md` (Packaging and Distributable Footprint) in .NET:
 
-- **Forbid self-extracting publish properties**: never set `IncludeNativeLibrariesForSelfExtract` or `IncludeAllContentForSelfExtract`, which unpack files into shared temporary folders on launch without cleanup; on frameworks such as WinUI 3 where `PublishSingleFile` implicitly enables `IncludeAllContentForSelfExtract`, publish side-by-side without `PublishSingleFile`.
-- **Drop unneeded native assets**: remove unreachable or unnecessary transitive native packages (e.g., via `ExcludeAssets="all"` or managed `AppContext` switches) so unused native binaries do not ship; ship unavoidable runtime/UI native binaries alongside the executable.
+- **Forbid self-extracting publish properties**: never set `IncludeNativeLibrariesForSelfExtract` or `IncludeAllContentForSelfExtract`; on frameworks such as WinUI 3 where `PublishSingleFile` implicitly enables `IncludeAllContentForSelfExtract`, publish side-by-side without `PublishSingleFile`.
+- **Drop unneeded native assets**: remove unreachable or unnecessary transitive native packages (e.g., via `ExcludeAssets="all"` or managed `AppContext` switches); ship unavoidable runtime/UI native binaries alongside the executable.
 - **Exclude debug symbols by default**: keep `.pdb` files out of published packages unless the application rules file explicitly requires shipping symbols for field crash diagnostics (`client.md`).

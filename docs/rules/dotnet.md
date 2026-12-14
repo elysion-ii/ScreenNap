@@ -67,10 +67,10 @@ property notes live in the comments of the configuration and build files themsel
 | Single line or statement | `#pragma warning disable <ID>` paired with `restore` and an inline reason comment |
 | Single declaration (type or member) | `[SuppressMessage("<Category>", "<ID>", Justification = "<reason>")]` on the declaration |
 | Generated file or folder | `.editorconfig` glob matching one project only with `dotnet_diagnostic.<ID>.severity = none` and a reason comment |
-| Whole project | `<NoWarn>` in that project's `.csproj` with a reason comment |
+| Whole project (only when the diagnostic concerns every file of that project, e.g., `CA1707` under `TESTNAME`) | `<NoWarn>` in that project's `.csproj` with a reason comment |
 
-- **Match suppression scope to the diagnostic target**: use `#pragma warning disable`/`restore` for diagnostics raised on a single statement or expression, and use `[SuppressMessage]` for diagnostics raised on a whole type or member declaration so the suppression travels with refactored declarations; reserve file/folder `.editorconfig` rules for generated code overwritten on regeneration.
-- **Keep NuGet vulnerability auditing on**: keep `NuGetAudit` enabled so packages with known vulnerabilities are reported at restore (`standard.md` Build Hygiene and Static Analysis — Known-vulnerable dependencies are found).
+- **Match suppression scope to the diagnostic target**: use `#pragma warning disable`/`restore` for diagnostics raised on a single statement or expression, and use `[SuppressMessage]` for diagnostics raised on a whole type or member declaration; reserve file/folder `.editorconfig` rules for generated code overwritten on regeneration.
+- **Keep NuGet vulnerability auditing on**: keep `NuGetAudit` enabled (`standard.md` Build Hygiene and Static Analysis — Known-vulnerable dependencies are found).
 - **No repository-wide suppression or exempted banned APIs**: never lower a diagnostic globally across multiple projects, and never suppress `RS0030` — remove any API from `BannedSymbols.txt` instead if any code calls it legitimately (`standard.md` Build Hygiene and Static Analysis).
 
 ## UNUSED: Unreachable Code
@@ -80,8 +80,8 @@ property notes live in the comments of the configuration and build files themsel
 
 ## NAMESPACE: Namespaces and Folder Alignment
 
-- **File-scoped namespaces only**: write `namespace X;` (`csharp_style_namespace_declarations=file_scoped:warning`), following the modern C# convention to eliminate one redundant indentation level across every source file and keep code and diffs readable.
-- **Match folder hierarchy**: align every namespace with its folder path from the project root (`IDE0130` as warning) to satisfy `standard.md` (Code Organization).
+- **File-scoped namespaces only**: write `namespace X;` (`csharp_style_namespace_declarations=file_scoped:warning`).
+- **Match folder hierarchy**: align every namespace with its folder path from the project root (`IDE0130` as warning; `standard.md` Code Organization).
 
 ## ORG: Source File Organization
 
@@ -94,11 +94,11 @@ Refines `standard.md` (Synchronous vs Asynchronous) for .NET:
 - **Use async BCL I/O APIs**: invoke asynchronous file, network, and database APIs (e.g., `File.ReadAllTextAsync`) instead of synchronous equivalents.
 - **Never block on tasks**: never call `.Result`, `.Wait()`, or `.GetAwaiter().GetResult()` (enforced by `VSTHRD002`) — never suppress `VSTHRD002` on UI dispatcher threads or general code; only when a framework contract mandates a synchronous non-`void` signature with no async alternative and no synchronization-context deadlock can occur may `VSTHRD002` be suppressed at the narrowest `ANALYZERS` scope naming the contract.
 - **Return completed tasks synchronously without `async`**: when implementing a `Task` or `Task<T>` signature synchronously, return `Task.CompletedTask` or `Task.FromResult(...)` directly without the `async` modifier, and never `await` pre-completed tasks.
-- **Framework `void` event handlers**: where a framework event delegate mandates a `void` signature (e.g., UI click handlers), `async void` is permitted with a narrowest-scope `VSTHRD100` suppression (`ANALYZERS`) naming the event, provided the handler catches and handles exceptions internally (`standard.md` Failure Handling and Reporting) so unhandled exceptions cannot crash the process.
+- **Framework `void` event handlers**: where a framework event delegate mandates a `void` signature (e.g., UI click handlers), `async void` is permitted with a narrowest-scope `VSTHRD100` suppression (`ANALYZERS`) naming the event, provided the handler catches and handles exceptions internally (`standard.md` Failure Handling and Reporting).
 
 ## DEFERRED: Deferred Execution (LINQ)
 
-Deferred LINQ queries execute upon enumeration rather than at query construction, so side effects run unpredictably or repeatedly and execution-time exceptions bypass `try` blocks around query construction:
+Applies to deferred LINQ queries, which execute upon enumeration rather than at query construction:
 
 - **No side effects inside queries**: keep `Select`, `Where`, and deferred LINQ operators free of mutations, I/O, or logging; perform side effects inside `foreach` / `await foreach` (over a materialized collection, or over a streamed `DbDataReader` / `IAsyncEnumerable<T>` when streaming large results per `DB` and `db.md` when present and applies).
 - **Materialize before re-enumerating**: call `.ToList()` or `.ToArray()` once when converting a deferred `IEnumerable<T>` into data (`CA1851`).
@@ -109,7 +109,7 @@ Deferred LINQ queries execute upon enumeration rather than at query construction
 Implements `standard.md` (Minimal Visibility) in C#:
 
 - **Keep application types `internal`**: declare types in `Exe`/`WinExe` projects `internal` (enforced by `CA1515`; client XAML entry-point exceptions live in `dotnet-client.md` when `dotnet-client.md` is present and applies).
-- **Always state explicit modifiers**: write explicit accessibility modifiers on every declaration except interface members (`IDE0040`), ensuring visibility is always a deliberate, reviewable choice rather than an implicit C# default.
+- **Always state explicit modifiers**: write explicit accessibility modifiers on every declaration except interface members (`IDE0040`).
 - **Keep members on `internal` types `internal` or narrower**: use `public` inside an `internal` type only when a framework, serializer, UI binder, code generator, or C# language rule requires it (e.g., the callers below), and never enable options such as `BinderOptions.BindNonPublicProperties` to bypass default visibility:
 
 | Caller | Requires `public` |
@@ -120,21 +120,21 @@ Implements `standard.md` (Minimal Visibility) in C#:
 | `Microsoft.Extensions.DependencyInjection` | Constructor used to resolve registered services |
 
 - **Grant test access via `InternalsVisibleTo`**: add `<InternalsVisibleTo Include="<TestAssembly>" />` (e.g., `<App>.Tests`) in the application `.csproj` for the application's test assemblies instead of making application types `public`.
-- **xUnit visibility**: declare test classes `public` (required by `xUnit1000`) and test methods `internal` so `[Theory]` methods can accept `internal` application types without `CS0051` or `IDE0051`.
+- **xUnit visibility**: declare test classes `public` (required by `xUnit1000`) and test methods `internal`.
 
 ## VAR: Type Inference
 
-- **Allow `var` only when the exact type is named on the right-hand side**: use `var` only for explicit-type `new` expressions (e.g., `new T(...)`, `new T[...]`) and explicit casts (`(T)expr`), and write an explicit type for every other initializer (e.g., method calls, property reads, literals) so readers outside an IDE (e.g., during code review) do not misread types such as `Task<T>`, deferred sequences, or numeric widths; explicit type declarations (including target-typed `new()`) are always permitted.
+- **Allow `var` only when the exact type is named on the right-hand side**: use `var` only for explicit-type `new` expressions (e.g., `new T(...)`, `new T[...]`) and explicit casts (`(T)expr`), and write an explicit type for every other initializer (e.g., method calls, property reads, literals), so that every variable's type is visible in the source text without an IDE; explicit type declarations (including target-typed `new()`) are always permitted.
 
 ## STRING: String Comparison
 
-- **Always pass `StringComparison`**: supply `StringComparison` explicitly to `StartsWith`, `EndsWith`, `IndexOf`, `Contains`, and `Equals` because BCL string methods have inconsistent defaults (`StartsWith`, `EndsWith`, and `IndexOf` default to `CurrentCulture` while `Contains` and `Equals` default to `Ordinal`), causing silent locale-dependent bugs across machines — use `StringComparison.Ordinal` or `StringComparison.OrdinalIgnoreCase` for technical identifiers and paths, and pass the specification-defined culture-aware `StringComparison` explicitly when linguistic user-facing matching is required (`values.md`, when present).
+- **Always pass `StringComparison`**: supply `StringComparison` explicitly to `StartsWith`, `EndsWith`, `IndexOf`, `Contains`, and `Equals` — use `StringComparison.Ordinal` or `StringComparison.OrdinalIgnoreCase` for technical identifiers and paths, and pass the specification-defined culture-aware `StringComparison` explicitly when linguistic user-facing matching is required (`values.md`, when present).
 
 ## CANCEL: Cancellation Token Propagation
 
 Implements `standard.md` (Synchronous vs Asynchronous) cancellation propagation:
 
-- **Accept and forward a defaulted `CancellationToken` parameter**: include an optional `CancellationToken` parameter with `= default` (e.g., `CancellationToken cancellationToken = default` or `CancellationToken ct = default`) on every async I/O method whose signature the application controls (including internal helpers and static utilities) even when current callers pass no token, and forward that token (never `CancellationToken.None`) to every cancellable await inside it — retrofitting tokens later requires cross-layer signature changes across helpers and all their callers.
+- **Accept and forward a defaulted `CancellationToken` parameter**: include an optional `CancellationToken` parameter with `= default` (e.g., `CancellationToken cancellationToken = default` or `CancellationToken ct = default`) on every async I/O method whose signature the application controls (including internal helpers and static utilities) even when current callers pass no token, and forward that token (never `CancellationToken.None`) to every cancellable await inside it.
 - **Permitted omissions**: omit the parameter solely on (1) the non-cancellable completion steps defined in `standard.md` (Synchronous vs Asynchronous) or (2) methods whose signature is fixed by an external interface, delegate, or framework callback (e.g., `async void` event handlers under `ASYNC`), forwarding any cancellation token supplied by the enclosing lifetime or framework context when available.
 
 ## CLOCK: Current Time
@@ -148,7 +148,7 @@ Implements `standard.md` (Functional Core, Imperative Shell — Pass ambient val
 Implements `standard.md` (Application-Owned Paths) in .NET:
 
 - **Anchor application paths in code**: construct application-owned paths solely from `AppContext.BaseDirectory`, `Environment.GetFolderPath(...)`, or a configured absolute path (handling relative configured paths per `standard.md` Application-Owned Paths; `configuration.md`, when present, or test configuration under `testing.md`) — and use `Path.GetTempPath()` solely for transient per-operation temporary files (e.g., `FILEEX` network staging when `file-exchange.md` applies, atomic-write temporary files, or isolated test scratch directories) — never from `Directory.GetCurrentDirectory()`, `Environment.CurrentDirectory` (blocked by `BannedSymbols.txt`), or bare relative strings. (User-supplied relative CLI arguments resolve intentionally against the caller's working directory.)
-- **Avoid hash- or version-keyed settings providers**: do not store persistent settings or data through `ApplicationSettingsBase` / `Properties.Settings` (`LocalFileSettingsProvider`), which writes `user.config` into URL- or version-hashed directories; serialize persistent files explicitly (e.g., via `System.Text.Json`) at the specification-defined path anchored per `Anchor application paths in code` above.
+- **Avoid hash- or version-keyed settings providers**: do not store persistent settings or data through `ApplicationSettingsBase` / `Properties.Settings` (`LocalFileSettingsProvider`); serialize persistent files explicitly (e.g., via `System.Text.Json`) at the specification-defined path anchored per `Anchor application paths in code` above.
 
 ## DESERIALIZE: Safe Deserialization
 
@@ -166,17 +166,17 @@ Implements `standard.md` (Named Constants) in C#:
 
 Implements `standard.md` (Code Comments) in C#:
 
-- **Inline comments vs XML docs**: use `//` inline comments and reserve XML documentation comments (`/// <summary>`) strictly for libraries published to callers outside the repository, because XML doc comments exist to generate external API documentation and writing them on internal application members encourages boilerplate restatement comments that violate `standard.md` (Code Comments) and drift stale.
+- **Inline comments vs XML docs**: use `//` inline comments and reserve XML documentation comments (`/// <summary>`) strictly for libraries published to callers outside the repository (`standard.md` Code Comments).
 
 ## TESTNAME: xUnit Test Naming
 
-- **Name pattern**: name test methods `<Method>_<Scenario>_ExpectedResult` (e.g., `Merge_EmptyInput_ReturnsEmpty`) — following the official .NET unit-testing convention so test failure logs show the target, condition, and expected outcome at a glance — and suppress `CA1707` in the test project's `.csproj` `<NoWarn>` with that reason comment (`ANALYZERS`).
+- **Name pattern**: name test methods `<Method>_<Scenario>_ExpectedResult` (e.g., `Merge_EmptyInput_ReturnsEmpty`), and suppress `CA1707` in the test project's `.csproj` `<NoWarn>` with a reason comment naming this naming rule (`ANALYZERS`).
 
 ## REQCOV: Requirement Coverage
 
 Implements `testing.md` (Requirement Coverage) in .NET:
 
-- **Tag tests with `[Trait("Requirement", "<ID>")]`**: attach `[Trait("Requirement", "<ID>")]` to each verifying test method (supporting `dotnet test --filter "Requirement=<ID>"`), or place a `// <ID>` comment directly above the method or its first attribute when an attribute cannot be used (e.g., shared source outside test methods).
+- **Tag tests with `[Trait("Requirement", "<ID>")]`**: attach `[Trait("Requirement", "<ID>")]` to each verifying test method, or place a `// <ID>` comment directly above the method or its first attribute when an attribute cannot be used (e.g., shared source outside test methods).
 
 ## VERSION: Version Management
 
@@ -193,11 +193,11 @@ Implements `standard.md` (Version Display) in .NET:
 
 Applies when `configuration.md` is present and applies (`configuration.md` Configuration Files in the Repository):
 
-- **Track `<name>.template.<ext>` (e.g., `appsettings.template.json`)**: keep the runtime file (e.g., `appsettings.json`) untracked in `.gitignore` instead of tracking `appsettings.json` directly, because .NET developers routinely edit `appsettings.json` locally and separating the tracked template filename stops local edits from entering commits.
+- **Track `<name>.template.<ext>` (e.g., `appsettings.template.json`)**: keep the runtime file (e.g., `appsettings.json`) untracked in `.gitignore` instead of tracking `appsettings.json` directly.
 
 ## SERIAL: Sequential Command Execution
 
-- **Never run build-state `dotnet` commands concurrently**: execute `dotnet build`, `test`, `publish`, `format`, `restore`, and their wrapper scripts sequentially per solution — never in parallel shells — because MSBuild does not coordinate concurrent access to `obj`/`bin` and fails with file locks on Windows or hangs indefinitely on macOS.
+- **Never run build-state `dotnet` commands concurrently**: execute `dotnet build`, `test`, `publish`, `format`, `restore`, and their wrapper scripts sequentially per solution — never in parallel shells — so that no two of them use the same solution's `obj`/`bin` at once.
 
 ---
 

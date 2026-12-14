@@ -2,12 +2,8 @@
 
 Shared rules defining what a specification states about every decision of an application,
 who owns each decision and why it holds, where each answer and reason comes from, and how
-existing implementation behavior lacking an answer is classified and tracked. A decision
-left unspecified is settled silently by whoever writes the code; formal defects such as
-unmatched branches, check-then-act races, failed reads interpreted as negative matches,
-and unverified boundary values arise from unstated decisions, and requirements lacking
-decision authority or reasons leave future maintainers unable to tell what can safely
-change. How a specification is verified against this file (e.g., model checking,
+existing implementation behavior lacking an answer is classified and tracked. How a
+specification is verified against this file (e.g., model checking,
 solver, case enumeration, or review) is the application's choice.
 
 Specification structure, requirement text criteria, and requirement IDs are governed by
@@ -42,8 +38,6 @@ holds for that decision.
 
 #### OUTCOMES: Every value has one outcome
 
-Inputs falling outside enumerated cases reach arbitrary branches, and dead branches go unnoticed.
-
 - **Applies to**: every decision.
 - **Complete input class partitioning**: name all decision inputs and partition each into classes covering every value the input can carry at entry — including invalid, missing, empty, zero, and negative values wherever possible. A successfully read source containing no value (e.g., an empty field or absent optional key) is classified here rather than under UNAVAILABLE.
 - **Deterministic outcome per combination**: every class and combination of input classes maps to exactly one outcome; where two classes overlap, explicitly state precedence. Broad rules ("regardless of X") satisfy multiple combinations at once.
@@ -53,16 +47,12 @@ Inputs falling outside enumerated cases reach arbitrary branches, and dead branc
 
 #### SETTINGS: Settings that empty or override each other
 
-Combined settings can cancel every option out or leave one setting silently overridden by another.
-
 - **Applies when**: the decision evaluates two or more pre-configured settings (e.g., configuration values, filter criteria, schedules, limits).
 - **Empty-intersection combinations**: for any combination of settings under which no input can reach an outcome (e.g., an entity both included and excluded, or start after end), state whether the combination is rejected on configuration entry or accepted with a defined outcome.
 - **Setting precedence**: for every pair of settings where one value renders another ineffective, state which setting wins.
 - **Constraints from other rules**: e.g., when present, `configuration.md` (Configuration Values — Validate once on read).
 
 #### FORMATS: Values in an earlier representation
-
-Persisted data, settings, and messages often outlive the version that wrote them; reading legacy formats under current assumptions changes meaning silently.
 
 - **Applies when**: an input can arrive in a format or schema representation older than the current writer produces (e.g., legacy config files, rows written before a schema change, older partner payloads).
 - **Explicit mapping or rejection**: state, for every supported earlier representation, how each legacy value maps to current values to produce equivalent semantics — or state that the earlier representation is rejected and define the rejection behavior.
@@ -72,26 +62,20 @@ Persisted data, settings, and messages often outlive the version that wrote them
 
 #### SHARED: State that other operations change at the same time
 
-Separating a check from its write allows concurrent operations to both pass the check against stale state and violate limits without error.
-
 - **Applies when**: the decision reads state that the operation modifies or bounds (e.g., inventory, balance, quota, uniqueness) — whether stored locally or in another system — and another request, end user, process, or instance can alter or decide against that state before the first operation's effect is recorded.
 - **Excluded only by statement**: exempted only when the specification explicitly states that no concurrent operation modifies that state; that statement itself requires a valid answer source (Where Answers and Reasons Come From).
 - **Named invariant**: state the invariant condition the shared state always satisfies under a clear name (e.g., `STOCK: item stock is never negative`).
 - **Concurrent conflict outcome**: specify which operation succeeds and what competing operations observe (e.g., rejected with conflict error) while preserving the named invariant.
-- **Admitted means counted**: every admitted operation is counted toward the constrained state where that state lives immediately upon admission, preventing subsequent decisions from overlooking queued or deferred updates.
+- **Admitted means counted**: every admitted operation is counted toward the constrained state in that state's authoritative store immediately upon admission, not only in a local copy.
 - **Constraints from other rules**: e.g., `standard.md` (Writes That Hold Together — Detect concurrent updates) and, when `db.md` applies, `db.md` (Database Constraints).
 
 #### STALE: Data older than the state it stands for
-
-Reading a lagging copy allows decisions to break invariants without concurrency.
 
 - **Applies when**: the decision reads a copy of state owned elsewhere (e.g., read replica, cache, exported snapshot, cached startup settings, previously fetched partner response).
 - **Maximum staleness**: specify either that live authoritative state is required or the maximum tolerated age of the copy and the outcome when that age is exceeded.
 - **Invariants hold up to max age**: every named invariant (SHARED) remains satisfied when acting on copies up to the permitted maximum age.
 
 #### PARTIAL: Reading while another writes
-
-A reader intersecting an incomplete write sees fractured state that never validly existed.
 
 - **Applies when**: the decision writes state readable concurrently or after an unexpected stop mid-write (e.g., by another process, thread, external system, or the application itself after restart).
 - **Named atomic units**: define which values together form one indivisible unit.
@@ -100,24 +84,18 @@ A reader intersecting an incomplete write sees fractured state that never validl
 
 #### REPEAT: The same intent arriving more than once
 
-Retries, duplicate deliveries, and repeated submissions execute the same action twice unless identified as one intent.
-
 - **Applies when**: a state-changing operation can be triggered repeatedly for the same intent (e.g., timeout retry, duplicate message delivery, double submission, crash re-run).
 - **Intent identity**: specify what identifies repeated arrivals as the same intent (e.g., a client-assigned idempotency key reused across retries; per-attempt IDs identify nothing).
-- **Idempotent replay**: subsequent arrivals for an already processed intent leave durable state unchanged and return the original outcome so senders observe the true result.
+- **Idempotent replay**: subsequent arrivals for an already processed intent leave durable state unchanged and return the original outcome.
 - **Distinguish from business uniqueness**: a rule limiting distinct intents (e.g., one coupon per user) must not block re-deliveries of an already admitted intent.
 - **Constraints from other rules**: e.g., `standard.md` (Writes That Hold Together — Safe to re-run).
 
 #### LOOPS: Repetition that must end
 
-Retry or polling loops bounded only by an external response or optional caller deadline run forever when that peer hangs.
-
 - **Applies when**: the application repeats an action until a condition holds (e.g., retries, polling, waiting on a resource, progressive backoff).
 - **Self-enforced bound**: specify a maximum iteration count or elapsed duration measured by the application itself and the outcome upon exhaustion; external conditions or optional caller timeouts are never the sole termination bound.
 
 #### PROPAGATION: Changes that must reach another place
-
-Fire-and-forget emission after a commit drops updates if the process stops between committing and sending.
 
 - **Applies when**: a committed change must subsequently reach another destination (e.g., external system, derived index, replica, notification).
 - **State invariant and deadline**: express propagation as a target-to-source consistency condition (e.g., every shipped order appears in the carrier manifest) and state the maximum time after commit before it holds.
@@ -128,8 +106,6 @@ Fire-and-forget emission after a commit drops updates if the process stops betwe
 
 #### UNAVAILABLE: Inputs that cannot be obtained
 
-Treating read failures as "false" or "no match" flips behavior across negations and causes combined guards to disagree.
-
 - **Applies when**: obtaining an input or evaluating a predicate on it can fail (e.g., unreachable source, missing resource, error response, timeout) so no value exists to classify. Successfully obtained empty or malformed values fall under OUTCOMES instead.
 - **Explicit failure class**: specify the outcome when an input is unavailable separately from outcomes for obtained values, even when both lead to the same visible action.
 - **Post-combination visibility**: state the externally visible outcome after all boolean combinations (negation, any-of, all-of) over the failed input.
@@ -138,14 +114,10 @@ Treating read failures as "false" or "no match" flips behavior across negations 
 
 #### EMPTY: Empty sets
 
-Vacuous truth turns empty universal conditions into "match everything" and empty existential conditions into "match nothing".
-
 - **Applies when**: a decision operates over a set that can be empty (e.g., zero rules/filters, empty allow/deny list, empty search result, zero rows).
 - **Explicit empty outcome**: state the externally observable outcome for an empty set explicitly, never leaving it to emerge implicitly from logical quantifiers or loop defaults.
 
 #### ORIGIN: Who can set each input
-
-Trusting caller-controlled fields or client-only checks lets callers forge identities, roles, prices, or limits.
 
 - **Applies to**: every input of every decision.
 - **Declared origin**: state the source of each input and which actor can modify it.
@@ -153,8 +125,6 @@ Trusting caller-controlled fields or client-only checks lets callers forge ident
 - **Constraints from other rules**: e.g., `standard.md` (External Input — Validate at the boundary; Values Never Become Code).
 
 #### REPRESENTATION: Values crossing a boundary
-
-Mismatched units, precision, time zones, encodings, or code meanings silently corrupt data across boundaries without raising parse errors.
 
 - **Applies when**: the decision exchanges or persists values across an external or version boundary (e.g., files, databases, APIs, messages).
 - **Both sides specified**: state unit, precision, time zone or UTC offset, character encoding, code-value definitions, and numeric range on both sides of the boundary where applicable.
@@ -165,7 +135,7 @@ Mismatched units, precision, time zones, encodings, or code meanings silently co
 
 Every answer, its decision authority, and its reason originate from authoritative sources below; an unstated answer settled silently by whoever writes code or drafts text (including an AI agent), or a reason guessed from code, is an unmade decision or fabricated rationale.
 
-- **Shared, stack, and application rules (`docs/rules/`)**: files under `docs/rules/`. Where rules leave only one compliant answer, that answer enters the specification as a `developer` decision, and the specification states the property that rule protects in its own self-contained words (Decision Authority and Reasons); where rules permit multiple options, a human decision maker chooses.
+- **Shared, stack, and application rules (`docs/rules/`)**: the rule files under `docs/rules/`. A rationale file settles no answer of its own; it explains why a rule's answer holds, which the specification restates in its own words. Where rules leave only one compliant answer, that answer enters the specification as a `developer` decision, and the specification states the property that rule protects in its own self-contained words (Decision Authority and Reasons); where rules permit multiple options, a human decision maker chooses.
 - **Human decision makers (`requester` or `developer` — collectively "the decision maker"; never an AI agent)**:
   - **`requester`**: the party defining what is wanted of the application (e.g., customer, business stakeholder, product owner, agreed upstream specification — or the usage-requirement role when one person acts in both roles), expressed via the triggering request, explicit answers, or existing requester requirements. Developers never alter a `requester` decision unilaterally without requester agreement.
   - **`developer`**: the human engineering or design side building the application, settling behavioral choices where the requester did not mandate one specific option (including explicitly approving an option proposed by an AI agent; an AI agent never acts as a decision maker or approves its own proposals). Developers may revise a `developer` decision later while preserving its stated reason and `docs/rules/`.
@@ -181,7 +151,7 @@ Every answer, its decision authority, and its reason originate from authoritativ
   3. **`developer` unconstrained default or simplification**: an explicit statement of its practical role (e.g., deterministic initial sort order, bounded integer type, avoiding an extra query) together with the fact that no external or domain constraint depends on keeping it. **A new `developer` decision never records its reason as unknown.**
   4. **Unrecorded legacy history (existing-code reconstruction only)**: solely when specifying an existing implementation whose behavior the decision maker confirms keeping while neither original decision owner nor rationale survives, an explicit statement that historical authority and rationale are unrecorded.
 - **Self-contained in the specification**:
-  - Never outsource a specification reason to `docs/rules/` or external provenance (`documentation.md` Writing): `docs/rules/` files are updated or retired across rule synchronizations and erase outsourced rationale when rules change, so even rule-dictated answers state the protected property in the specification's own words (noting when no additional domain constraint locks that choice).
+  - Never outsource a specification reason to `docs/rules/` or external provenance (`documentation.md` Writing): even rule-dictated answers state the protected property in the specification's own words (noting when no additional domain constraint locks that choice).
   - Where one requirement heading combines `requester` and `developer` choices, distinguish authority and reason at each choice rather than grouping provenance citations only in a shared footer (a specification-level legend declaring which upstream IDs denote `requester` agreements suffices for single-authority items).
   - A requirement that delegates unchanged behavior to a common requirement within the **same application's specification** relies on the self-contained reason in that common requirement, adding a local reason only where it specializes or overrides the common behavior. Offload rejected alternatives, revisit conditions, or rationale shared across multiple requirements to `docs/adr/` (`documentation.md` Writing), keeping a one-sentence conclusion and relative path inline.
 
@@ -193,7 +163,7 @@ Applies when deriving specifications from existing code across every applicable 
 2. **Specified**: rules permit only the code's behavior, or the decision maker explicitly confirms it.
 3. **Unconfirmed**: all other observed code behaviors, including ambiguity reading the code alone cannot resolve.
 
-Comments, tests, or guards inside the code never elevate an answer out of Unconfirmed: they show only what was previously written in source, never a confirmed decision.
+Comments, tests, or guards inside the code never elevate an answer out of Unconfirmed.
 
 ## Handling Each Class
 
@@ -201,14 +171,14 @@ Comments, tests, or guards inside the code never elevate an answer out of Unconf
 - **Violation → decision maker decides fix or defer**: never fix a violation unilaterally without the decision maker's approval.
 - **Fixed violation**: update the specification to state the compliant rule or confirmed answer (with its authority and reason) as a requirement and fix the code in the same change.
 - **Deferred violation**: record it in the violation ledger with the target compliant behavior (or permissible rule choices if undecided); keep current code unchanged and never state violating behavior as a specification requirement.
-- **Contradicted existing requirement**: when code conflicts with an existing spec statement, the decision maker may update the spec to match code (making it Specified); if deferred instead, move that requirement out of the specification into the violation ledger so the specification never makes false claims about current code.
+- **Contradicted existing requirement**: when code conflicts with an existing spec statement, the decision maker may update the spec to match code (making it Specified); if deferred instead, move that requirement out of the specification into the violation ledger.
 - **Unconfirmed → ask decision maker**: present to the decision maker; if confirmed, promote to Specified; if rejected in favor of another behavior, classify the current code as a Violation.
 - **Unanswered → record in unconfirmed ledger**: until the decision maker responds, leave code unchanged, keep it out of the specification, and record it in the unconfirmed ledger.
 - **Resolving ledger entries**: any change altering behavior recorded in either ledger resolves that ledger entry in the same change (via decision-maker answer for Unconfirmed, or code fix for Violation).
 
 ## Ledgers
 
-Ledgers record actual implementation behaviors deliberately excluded from the specification; as implementation facts rather than desired behavior, they reside under `docs/references/` beside the specification (`documentation.md` Document Responsibilities).
+Ledgers record actual implementation behaviors deliberately excluded from the specification; they reside under `docs/references/` beside the specification (`documentation.md` Category Notes, `docs/references/`).
 
 - **Ledger paths**: for application identifier `<App>` (from `AGENTS.md` Applications), place the unconfirmed ledger at `docs/references/<App>/unconfirmed-behavior.md` and the violation ledger at `docs/references/<App>/violating-behavior.md`. Migrate any pre-existing single-file `docs/references/<App>.md` into `docs/references/<App>/` (`documentation.md` Application Scope).
 - **Read alongside specification**: read both ledgers whenever reading `<App>`'s specification (before changes and in AUDIT step 1 of `standard.md`).

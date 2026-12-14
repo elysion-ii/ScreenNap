@@ -4,7 +4,7 @@
     <IsPackable>false</IsPackable>
     <!-- The fakes of the Win32 interfaces read the fixed text buffers of native structures -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- CA1707: xUnit test names intentionally use Method_Scenario underscore convention -->
+    <!-- CA1707: test names follow Method_Scenario_ExpectedResult, which uses underscores (docs/rules/dotnet.md, TESTNAME) -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
   <ItemGroup>

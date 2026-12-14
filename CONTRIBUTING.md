@@ -37,7 +37,7 @@ CI will automatically verify your PR builds successfully.
 
 ## Adding a Language
 
-Create `ScreenNap/Resources/Strings.xx.resx` with translated strings. No code changes required. See existing `.resx` files for the string keys.
+Add the language to L10N-1 in `docs/specs/ScreenNap.md` and to the tests that pin which language each culture receives (`ScreenNap.Tests/Resources/StringsTests.cs`) first, because the specification limits ScreenNap to English and Japanese. Then create `ScreenNap/Resources/Strings.xx.resx` with every key of `Strings.resx` translated. No code changes are required. See the existing `.resx` files for the string keys.
 
 ## Reporting Issues
 

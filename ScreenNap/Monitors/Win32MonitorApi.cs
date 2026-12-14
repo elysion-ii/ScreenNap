@@ -103,7 +103,7 @@ internal sealed class Win32MonitorApi : IMonitorApi
         }
         catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
         {
-            Logger.Warn($"The EDID of monitor {instanceId} cannot be read: {ex.GetType().Name}");
+            Logger.Warn($"The EDID of monitor {instanceId} cannot be read: {Logger.Describe(ex)}");
             return null;
         }
     }

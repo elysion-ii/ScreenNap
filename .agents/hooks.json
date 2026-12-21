@@ -1,0 +1,25 @@
+{
+  "dev-standards-rules": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "uv run --no-project python -X utf8 hooks/dev-standards.py session-start",
+        "timeout": 10
+      }
+    ]
+  },
+  "dev-standards-audit": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project python -X utf8 hooks/dev-standards.py audit-gate",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
